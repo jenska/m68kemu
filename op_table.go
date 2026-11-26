@@ -43,6 +43,7 @@ var registrars = []func(*tableBuilder){
 	registerTrap,
 	register68010,
 	register68020,
+	register68040,
 }
 
 var opcodeSets [modelCount]struct {

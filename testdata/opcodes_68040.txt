@@ -7115,7 +7115,7 @@ f000-f17f coprocessorInstruction 4
 f180-f1ff - 0
 f200-f37f coprocessorInstruction 4
 f380-f3ff - 0
-f400-f4ff coprocessorInstruction 4
+f400-f4ff cacheInstruction 16
 f500-f51f mmu040Instruction 16
 f520-f547 coprocessorInstruction 4
 f548-f54f mmu040Instruction 24
@@ -7123,7 +7123,8 @@ f550-f567 coprocessorInstruction 4
 f568-f56f mmu040Instruction 24
 f570-f57f coprocessorInstruction 4
 f580-f5ff - 0
-f600-f77f coprocessorInstruction 4
+f600-f627 move16 18
+f628-f77f coprocessorInstruction 4
 f780-f7ff - 0
 f800-f97f coprocessorInstruction 4
 f980-f9ff - 0
