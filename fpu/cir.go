@@ -151,7 +151,7 @@ func isOperand(s m68kemu.Size, offset uint32) bool {
 // multiple reports whether the current command is an FMOVEM of data
 // registers, which transfers 12 bytes per register.
 func (c *CIR) multiple() bool {
-	return c.op.Command>>13 >= classLoadRegisters
+	return c.op.MovesRegisters()
 }
 
 // Read implements m68kemu.Device.
@@ -239,7 +239,7 @@ func (c *CIR) command(cmd uint16) {
 func (c *CIR) start() {
 	c.op.SetDynamic(c.dynamic)
 	if c.multiple() {
-		c.registerSelect = uint16(c.op.registerList(c.dynamic)) << 8
+		c.registerSelect = uint16(c.op.RegisterList(c.dynamic)) << 8
 	}
 	if c.op.In > 0 {
 		c.phase, c.data = phaseInput, nil

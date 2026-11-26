@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jenska/m68kemu/internal/fpcore"
 	"github.com/jenska/m68kemu/mmu"
 )
 
@@ -426,8 +427,10 @@ type (
 		// translating is set and the fast pages code and data map logical
 		// addresses of the current program and data function codes (see
 		// cpu_mmu.go).
-		mmu         mmu.MMU
-		pmmu        *mmu.MC68851
+		mmu  mmu.MMU
+		pmmu *mmu.MC68851
+		// fpu is the on-chip FPU of an MC68040, attached as coprocessor 1.
+		fpu         *fpcore.FPU
 		translating bool
 		// coprocessors are attached by ID through WithCoprocessor.
 		coprocessors [8]Coprocessor
@@ -1590,6 +1593,9 @@ func (cpu *CPU) Reset() error {
 	if cpu.mmu != nil {
 		cpu.mmu.Reset()
 	}
+	if cpu.fpu != nil {
+		cpu.fpu.Reset()
+	}
 	cpu.refreshTranslation()
 	if cpu.interrupts == nil {
 		cpu.interrupts = newInterruptController()
@@ -1670,6 +1676,11 @@ func newCPU(bus *Bus, cfg cpuConfig) (*CPU, error) {
 		c.mmu = mmu.NewMC68030(physicalMemory{&c})
 	case cfg.model == M68040:
 		c.mmu = mmu.NewMC68040(physicalMemory{&c})
+		if !cfg.noFPU {
+			c.fpu = fpcore.New(fpcore.MC68040)
+			cp := c.fpu.Coprocessor()
+			c.coprocessors[1], c.coprocessorTimings[1] = cp, cp
+		}
 	case cfg.mc68851 && cfg.model == M68020:
 		c.pmmu = mmu.NewMC68851(physicalMemory{&c})
 		c.mmu = c.pmmu

@@ -1,5 +1,7 @@
 package m68kemu
 
+import "github.com/jenska/m68kemu/internal/fpcore"
+
 // This file collects APIs that exist to make embedding the core in a full
 // machine emulator (external interrupt controller, construction options,
 // observation hooks) less awkward.
@@ -35,6 +37,7 @@ type cpuConfig struct {
 	model         Model
 	coprocessors  []attachedCoprocessor
 	mc68851       bool
+	noFPU         bool
 }
 
 // WithDeferredReset skips the implicit Reset performed by NewCPU. The caller
@@ -88,3 +91,15 @@ func (cpu *CPU) Hooks() Hooks {
 		Interrupt: cpu.interruptTrap,
 	}
 }
+
+// WithoutFPU leaves out the on-chip FPU of an MC68040, which then is an
+// MC68LC040: its floating-point instructions take the line-F exception.
+// Other models have no on-chip FPU, so it does not change them.
+func WithoutFPU() Option {
+	return func(c *cpuConfig) { c.noFPU = true }
+}
+
+// FPU returns the on-chip FPU of an MC68040, or nil for a CPU without one.
+// It is the same type as fpu.FPU, so package fpu's documentation and
+// constants apply.
+func (cpu *CPU) FPU() *fpcore.FPU { return cpu.fpu }

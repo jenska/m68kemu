@@ -8,7 +8,9 @@ interface of 68000 machines (4b), the F-line instructions on the 68020/030
 
 **Status: 4a, 4b and 4c are done.** On an MC68020 or MC68030,
 `FPU.Coprocessor` attaches the FPU through the CPU's coprocessor interface
-([mc68020.md](mc68020.md)). The tests run 68000 programs that drive the
+([mc68020.md](mc68020.md)). The MC68040's on-chip FPU is the same engine,
+with model `fpu.MC68040` ([mc68040.md](mc68040.md)); it lives in
+`internal/fpcore`, and package `fpu` exports it through type aliases. The tests run 68000 programs that drive the
 memory-mapped FPU with the command words and polling loops of the SFP004
 library.
 

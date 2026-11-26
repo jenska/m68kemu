@@ -1,4 +1,4 @@
-package fpu
+package fpcore
 
 import (
 	"bytes"

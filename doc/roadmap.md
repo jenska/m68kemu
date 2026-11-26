@@ -13,7 +13,7 @@ every change to the core.
 
 The coprocessors get their own packages inside the module:
 
-```
+```text
 
 m68kemu/        core: CPU, bus, EA, scheduler, integer instruction set of all models
 m68kemu/fpu/    MC68881/MC68882 and the reduced 68040 FPU, built on github.com/jenska/float
@@ -112,12 +112,13 @@ MC68881/MC68882 times, with the FPU running concurrently with the CPU.
 * MC68040 MMU afterwards; it works differently (fixed page sizes,
   separate instruction and data ATCs, `PTEST`/`PFLUSH` variants)
 
-### 6. MC68040 (model, MMU, MOVE16, CINV and CPUSH done; see [mc68040.md](mc68040.md))
+### 6. MC68040 (done except the faithful reduced FPU; see [mc68040.md](mc68040.md))
 
 * the model with its MMU and the format $7 access error frame (done)
 * `MOVE16`, `CINV`, `CPUSH` (done)
-* the reduced FPUs: unimplemented FPU instructions raise exceptions for the
-  operating system's floating-point library to handle
+* the FPU (done, executing the whole MC68881 set)
+* the reduced FPU as an option: unimplemented FPU instructions raise
+  exceptions for the operating system's floating-point library to handle
 * stack frame formats $3 and $4
 
 ## Testing Across Models

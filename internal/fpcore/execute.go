@@ -1,4 +1,4 @@
-package fpu
+package fpcore
 
 import (
 	"encoding/binary"
@@ -100,6 +100,13 @@ func (op *Operation) SetDynamic(value uint32) {
 
 // registerList returns the FMOVEM register list, from the command word or,
 // for a dynamic list, from value.
+// RegisterList returns the FMOVEM register list: static from the command
+// word, or dynamic from the data register's value.
+func (op Operation) RegisterList(dynamic uint32) uint8 { return op.registerList(dynamic) }
+
+// MovesRegisters reports whether the command is FMOVEM of data registers.
+func (op Operation) MovesRegisters() bool { return op.Command>>13 >= classLoadRegisters }
+
 func (op Operation) registerList(value uint32) uint8 {
 	if op.Command&0x0800 != 0 {
 		return uint8(value)

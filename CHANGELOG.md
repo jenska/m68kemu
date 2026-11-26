@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
 
 ### Added
 
-- The MC68040 model (`WithModel(M68040)`), for now without its FPU: the
-  MC68030 integer unit, the 68040's
+- The MC68040 model (`WithModel(M68040)`): the MC68030 integer unit, the
+  68040's
   MOVEC registers, and its MMU (`mmu.MC68040`, built in): three-level
   tables for 4 KB or 8 KB pages from URP and SRP, separate instruction and
   data ATCs and transparent translation registers, PFLUSH(N), PFLUSHA(N)
@@ -21,11 +21,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
   `mmu.DTT1`
 - MOVE16, CINV and CPUSH on the MC68040; without caches, CINV and CPUSH
   only check privilege
+- The MC68040's on-chip FPU, on by default (`WithoutFPU` for an MC68LC040,
+  `CPU.FPU` to reach it): the FPU of package `fpu` with the new model
+  `fpu.MC68040`, which has the MC68040's FSAVE/FRESTORE frames and executes
+  the whole MC68881 set
+- `fpu.Coprocessor`, the type `FPU.Coprocessor` returns
 
 ### Changed
 
 - `WithCoprocessor` is rejected on the MC68040, which has no coprocessor
   interface
+- The FPU engine moved to `internal/fpcore`; package `fpu` keeps its API
+  through type aliases. `FPU.Coprocessor` returns `*fpu.Coprocessor`
+  instead of `m68kemu.Coprocessor`; it still implements that interface
 
 ## [1.8.1] - 2026-10-15
 

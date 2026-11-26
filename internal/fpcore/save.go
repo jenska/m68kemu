@@ -1,4 +1,4 @@
-package fpu
+package fpcore
 
 import (
 	"encoding/binary"
@@ -15,10 +15,31 @@ var ErrFrameFormat = errors.New("fpu: invalid FRESTORE frame")
 // state between instructions.
 const idleVersion = 0x1f
 
+// The MC68040's frames have version $41: an idle frame of only the header,
+// and the unimplemented-instruction ($30) and busy ($60) frames, which the
+// FPU never saves because it implements every instruction, but restores as
+// idle ones (MC68040 User's Manual 9.8).
+const (
+	version040 = 0x41
+	unimp040   = 0x30
+	busy040    = 0x60
+)
+
+// version returns the version byte of the model's idle frame.
+func (f *FPU) version() uint32 {
+	if f.model == MC68040 {
+		return version040
+	}
+	return idleVersion
+}
+
 // idleSize returns the size of the idle frame after its header.
 func (f *FPU) idleSize() int {
-	if f.model == MC68882 {
+	switch f.model {
+	case MC68882:
 		return 0x38
+	case MC68040:
+		return 0
 	}
 	return 0x18
 }
@@ -28,15 +49,15 @@ func (f *FPU) FrameHeader() uint32 {
 	if f.null {
 		return 0
 	}
-	return idleVersion<<24 | uint32(f.idleSize())<<16
+	return f.version()<<24 | uint32(f.idleSize())<<16
 }
 
 // Save returns the FSAVE frame: a null frame in the reset state, an idle
-// frame otherwise. The idle frame records a pending exception in its first
-// byte; the rest is zero.
+// frame otherwise. The idle frame of the MC68881 and MC68882 records a
+// pending exception in its first byte; the rest is zero.
 func (f *FPU) Save() []byte {
 	frame := binary.BigEndian.AppendUint32(nil, f.FrameHeader())
-	if f.null {
+	if f.null || f.idleSize() == 0 {
 		return frame
 	}
 	state := make([]byte, f.idleSize())
@@ -54,6 +75,13 @@ func (f *FPU) Restore(frame []byte) error {
 	switch {
 	case header>>24 == 0:
 		f.Reset()
+		return nil
+	case f.model == MC68040:
+		size := int(header >> 16 & 0xff)
+		if header>>24 != version040 || size != 0 && size != unimp040 && size != busy040 || len(frame) != 4+size {
+			return ErrFrameFormat
+		}
+		f.null, f.pending = false, 0
 		return nil
 	case header>>24 == idleVersion && int(header>>16&0xff) == f.idleSize() && len(frame) == 4+f.idleSize():
 		f.null = false

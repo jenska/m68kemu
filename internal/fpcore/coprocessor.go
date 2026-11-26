@@ -1,6 +1,4 @@
-package fpu
-
-import "github.com/jenska/m68kemu"
+package fpcore
 
 // Coprocessor returns f as an m68kemu.Coprocessor, for an MC68020 or later:
 //
@@ -8,12 +6,15 @@ import "github.com/jenska/m68kemu"
 //		m68kemu.WithCoprocessor(1, f.Coprocessor()))
 //
 // The CPU then executes the F-line instructions with coprocessor ID 1 (FADD,
-// FMOVE, FBcc, FSAVE and the rest) on f.
-func (f *FPU) Coprocessor() m68kemu.Coprocessor {
-	return &coprocessor{FPU: f}
+// FMOVE, FBcc, FSAVE and the rest) on f. It also implements
+// m68kemu.CoprocessorTiming.
+func (f *FPU) Coprocessor() *Coprocessor {
+	return &Coprocessor{FPU: f}
 }
 
-type coprocessor struct {
+// Coprocessor is an FPU attached through the MC68020 coprocessor interface;
+// it implements m68kemu.Coprocessor and m68kemu.CoprocessorTiming.
+type Coprocessor struct {
 	*FPU
 	// The CPU asks Decode, Operands, Execute and Cycles about the same
 	// command word in turn; decode keeps the last result for them.
@@ -23,7 +24,7 @@ type coprocessor struct {
 }
 
 // decode returns Decode(cmd), which depends on cmd alone.
-func (c *coprocessor) decode(cmd uint16) (Operation, error) {
+func (c *Coprocessor) decode(cmd uint16) (Operation, error) {
 	if !c.decoded || c.op.Command != cmd {
 		c.op, c.err = Decode(cmd)
 		c.decoded = true
@@ -31,12 +32,12 @@ func (c *coprocessor) decode(cmd uint16) (Operation, error) {
 	return c.op, c.err
 }
 
-func (c *coprocessor) Decode(cmd uint16) (int, error) {
+func (c *Coprocessor) Decode(cmd uint16) (int, error) {
 	op, err := c.decode(cmd)
 	return op.Register, err
 }
 
-func (c *coprocessor) Operands(cmd uint16, dynamic uint32) (int, int) {
+func (c *Coprocessor) Operands(cmd uint16, dynamic uint32) (int, int) {
 	op, _ := c.decode(cmd)
 	op.SetDynamic(dynamic)
 	return op.In, op.Out
@@ -44,12 +45,12 @@ func (c *coprocessor) Operands(cmd uint16, dynamic uint32) (int, int) {
 
 // Cycles implements m68kemu.CoprocessorTiming, with the FPU clocked like
 // the CPU.
-func (c *coprocessor) Cycles(cmd uint16, dynamic uint32) uint32 {
+func (c *Coprocessor) Cycles(cmd uint16, dynamic uint32) uint32 {
 	op, _ := c.decode(cmd)
 	return uint32(c.FPU.Cycles(op, dynamic))
 }
 
-func (c *coprocessor) Execute(cmd uint16, dynamic uint32, in []byte) ([]byte, error) {
+func (c *Coprocessor) Execute(cmd uint16, dynamic uint32, in []byte) ([]byte, error) {
 	op, err := c.decode(cmd)
 	if err != nil {
 		return nil, err

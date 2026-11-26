@@ -153,11 +153,11 @@ cpu, err := m68kemu.NewCPU(bus, m68kemu.WithModel(m68kemu.M68020), m68kemu.WithM
 
 ### MC68040
 
-`WithModel(M68040)` gives an MC68040 with its MMU (the MC68030's integer
-unit, the 68040's MOVEC registers, MMU, PFLUSH and PTEST, MOVE16, CINV and
-CPUSH, and its format $7 access error frame) but no FPU yet, as an
-MC68LC040. The on-chip FPU follows; until then its instructions take the
-line-F exception.
+`WithModel(M68040)` gives an MC68040: the MC68030's integer unit, the
+68040's MOVEC registers, MMU, PFLUSH and PTEST, MOVE16, CINV and CPUSH, its
+format $7 access error frame, and its on-chip FPU, which executes the whole
+MC68881 instruction set (also what the real chip leaves to software) and
+which `cpu.FPU()` returns. `WithoutFPU()` gives an MC68LC040.
 [doc/mc68040.md](doc/mc68040.md) has the details.
 
 ### FPU (MC68881/MC68882)
