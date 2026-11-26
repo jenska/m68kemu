@@ -21,7 +21,7 @@ func TestWithModel(t *testing.T) {
 		{M68010, nil},
 		{M68020, nil},
 		{M68030, nil},
-		{M68040, ErrModelUnsupported},
+		{M68040, nil},
 		{Model(-1), ErrModelUnsupported},
 		{modelCount, ErrModelUnsupported},
 	} {

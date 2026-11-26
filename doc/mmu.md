@@ -6,8 +6,8 @@ MC68020, and the MC68040's MMU with phase 6. The models without an MMU keep
 their behaviour and speed, and so does an MC68030 until TC enables
 translation.
 
-**Status: 5a and 5b done** (the MC68030 MMU and the MC68851). 5c comes with
-phase 6.
+**Status: done**: 5a (the MC68030 MMU), 5b (the MC68851) and 5c (the
+MC68040 MMU).
 
 ## Design
 
@@ -157,11 +157,15 @@ module descriptors; the bus error the MC68851 signals for a
 read-modify-write cycle (TAS, CAS, CAS2) that misses the ATC; the
 coprocessor protocol's timing.
 
-### 5c. MC68040 MMU
+### 5c. MC68040 MMU (done)
 
-With [phase 6](roadmap.md#6-mc68040): 4 KB or 8 KB pages, URP and SRP,
-separate instruction and data ATCs and transparent translation registers
-(ITT0/1, DTT0/1, through MOVEC), and the 68040's own PFLUSH and PTEST.
+`mmu.MC68040`, built into the MC68040 of [phase 6](mc68040.md): 4 KB or 8 KB
+pages through a fixed three-level table from URP or SRP, separate
+instruction and data ATCs (64 entries, four-way set-associative) and
+transparent translation registers (ITT0/1, DTT0/1), registers through
+MOVEC, and the 68040's own PFLUSH and PTEST. It implements `mmu.MMU`, so
+the core translates through it as through the others; access errors use
+the MC68040's format $7 frame. [mc68040.md](mc68040.md) has the details.
 
 ## Tests
 

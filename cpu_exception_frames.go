@@ -14,6 +14,10 @@ func (cpu *CPU) frameSize(format uint16) uint32 {
 	switch {
 	case format == 0:
 		return 8
+	case cpu.model >= M68040:
+		// $1 throwaway, $2 six words, $3 floating-point post-instruction,
+		// $4 eight words, $7 access error.
+		return [16]uint32{1: 8, 2: 12, 3: 12, 4: 16, 7: 60}[format&15]
 	case cpu.model == M68010:
 		if format == 8 {
 			return 58
@@ -111,6 +115,33 @@ func (f faultInfo) specialStatusWord020() uint16 {
 	return word
 }
 
+// specialStatusWord040 returns the MC68040 special status word of an access
+// error: ATC (bit 10) for a fault the MMU reported, RW (8) for a read, the
+// size in bits 6-5 (byte 01, word 10, long 00) and the transfer modifier in
+// bits 2-0. The transfer type (bits 4-3) is 0, a normal access. Operand
+// accesses to program space, such as PC-relative reads, go through the data
+// memory unit and show as data accesses (MC68040 User's Manual 3.2.5).
+func (f faultInfo) specialStatusWord040() uint16 {
+	tm := f.functionCode & 7
+	if !f.instructionFetch() && tm&3 == 2 {
+		tm-- // user or supervisor program to data
+	}
+	word := tm
+	if f.atc {
+		word |= 1 << 10
+	}
+	if !f.write {
+		word |= 1 << 8
+	}
+	switch f.size {
+	case Byte:
+		word |= 1 << 5
+	case Word:
+		word |= 2 << 5
+	}
+	return word
+}
+
 // frameField is one word or long of an exception stack frame.
 type frameField struct {
 	size   Size
@@ -122,7 +153,10 @@ type frameField struct {
 // Instead of saving the internal state of the interrupted instruction, as the
 // real CPU does, it restores the registers saved when the instruction started
 // and stacks the instruction's address, so RTE runs the whole instruction
-// again. The MC68010 pushes a format $8 frame, later models format $B.
+// again. The MC68010 pushes a format $8 frame, the MC68020 and MC68030
+// format $B. The MC68040 pushes the access error frame, format $7, with no
+// pending write-backs, and for an address error a format $2 frame with the
+// address.
 func (cpu *CPU) raiseBusFault(vector uint32) error {
 	fault := cpu.fault
 	pc := cpu.currentOpcodeAddress(fault.pc)
@@ -147,7 +181,18 @@ func (cpu *CPU) raiseBusFault(vector uint32) error {
 	}
 	var format uint16
 	var fields []frameField
-	if cpu.model >= M68020 {
+	switch {
+	case cpu.model >= M68040 && vector == XAddressError:
+		format = 2
+		frame.Format = ExceptionStackFrameFormat2
+		frame.InstructionAddress = fault.address &^ 1
+		fields = []frameField{{Long, 8, fault.address &^ 1}}
+	case cpu.model >= M68040:
+		format = 7
+		frame.Format = ExceptionStackFrameFormat7
+		frame.StatusWord = fault.specialStatusWord040()
+		fields = []frameField{{Word, 12, uint32(frame.StatusWord)}, {Long, 20, fault.address}}
+	case cpu.model >= M68020:
 		format = 0xb
 		frame.Format = ExceptionStackFrameFormatB
 		frame.StatusWord = fault.specialStatusWord020()
@@ -159,7 +204,7 @@ func (cpu *CPU) raiseBusFault(vector uint32) error {
 			frame.StageBAddress = fault.address
 			fields = append(fields, frameField{Long, 36, fault.address})
 		}
-	} else {
+	default:
 		format = 8
 		frame.Format = ExceptionStackFrameFormat8
 		frame.StatusWord = fault.specialStatusWord()

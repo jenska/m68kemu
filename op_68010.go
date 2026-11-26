@@ -1,5 +1,7 @@
 package m68kemu
 
+import "github.com/jenska/m68kemu/mmu"
+
 // Instructions the MC68010 adds to the MC68000 set. registerSystem picks the
 // model-dependent variants of MOVEC and MOVE from SR.
 
@@ -154,13 +156,15 @@ type controlAccess struct {
 // CACR bits that hold state; the others are write-only actions (clear the
 // cache or an entry) or unused, and read as zero.
 const (
-	cacrBits68020 = 0x0003 // E, F
-	cacrBits68030 = 0x3313 // EI, FI, IBE, ED, FD, DBE, WA
+	cacrBits68020 = 0x0003     // E, F
+	cacrBits68030 = 0x3313     // EI, FI, IBE, ED, FD, DBE, WA
+	cacrBits68040 = 0x80008000 // DE, IE
 )
 
 // controlRegister returns the MOVEC control register with the given code, if
 // the model has it: SFC, DFC, USP and VBR from the MC68010 on; CACR, CAAR,
-// MSP and ISP from the MC68020 on.
+// MSP and ISP from the MC68020 on; on the MC68040 its MMU registers TC,
+// ITT0, ITT1, DTT0, DTT1, MMUSR, URP and SRP, but no CAAR.
 func (cpu *CPU) controlRegister(code uint16) (controlAccess, bool) {
 	r := &cpu.regs
 	stack := func(slot *uint32) controlAccess {
@@ -182,6 +186,14 @@ func (cpu *CPU) controlRegister(code uint16) (controlAccess, bool) {
 	if cpu.model < M68020 {
 		return controlAccess{}, false
 	}
+	if cpu.model >= M68040 {
+		if reg, ok := cpu.controlRegister040(code); ok {
+			return reg, true
+		}
+		if code == 0x002 || code == 0x802 {
+			return controlAccess{}, false // the CACR differs, there is no CAAR
+		}
+	}
 	switch code {
 	case 0x002:
 		bits := uint32(cacrBits68020)
@@ -197,4 +209,31 @@ func (cpu *CPU) controlRegister(code uint16) (controlAccess, bool) {
 		return stack(&r.SSP), true
 	}
 	return controlAccess{}, false
+}
+
+// mmuRegisters040 maps the MC68040's MOVEC codes to its MMU registers.
+var mmuRegisters040 = map[uint16]mmu.Register{
+	0x003: mmu.TC, 0x004: mmu.ITT0, 0x005: mmu.ITT1, 0x006: mmu.DTT0, 0x007: mmu.DTT1,
+	0x805: mmu.MMUSR, 0x806: mmu.URP, 0x807: mmu.SRP,
+}
+
+// controlRegister040 returns the MC68040's own MOVEC registers: its CACR and
+// the MMU registers. Loading an MMU register may switch translation on or
+// off.
+func (cpu *CPU) controlRegister040(code uint16) (controlAccess, bool) {
+	if code == 0x002 {
+		r := &cpu.regs
+		return controlAccess{func() uint32 { return r.CACR }, func(v uint32) { r.CACR = v & cacrBits68040 }}, true
+	}
+	reg, ok := mmuRegisters040[code]
+	if !ok {
+		return controlAccess{}, false
+	}
+	return controlAccess{
+		get: func() uint32 { return uint32(cpu.mmu.Register(reg)) },
+		set: func(v uint32) {
+			cpu.mmu.SetRegister(reg, uint64(v), false)
+			cpu.refreshTranslation()
+		},
+	}, true
 }

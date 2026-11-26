@@ -102,7 +102,7 @@ run the routines of a real SFP004 library against the memory-mapped FPU.
 Both paths also model the FPU's execution time from a table of typical
 MC68881/MC68882 times, with the FPU running concurrently with the CPU.
 
-### 5. PMMU (`m68kemu/mmu`) (MC68030 and MC68851 done; see [mmu.md](mmu.md))
+### 5. PMMU (`m68kemu/mmu`) (done; see [mmu.md](mmu.md))
 
 * MC68030 MMU first: TC, CRP, SRP, TT0/TT1, MMUSR; `PMOVE`, `PFLUSH`,
   `PTEST`, `PLOAD`
@@ -112,12 +112,13 @@ MC68881/MC68882 times, with the FPU running concurrently with the CPU.
 * MC68040 MMU afterwards; it works differently (fixed page sizes,
   separate instruction and data ATCs, `PTEST`/`PFLUSH` variants)
 
-### 6. MC68040
+### 6. MC68040 (model and MMU done; see [mc68040.md](mc68040.md))
 
+* the model with its MMU and the format $7 access error frame (done)
 * `MOVE16`, `CINV`, `CPUSH`
 * the reduced FPUs: unimplemented FPU instructions raise exceptions for the
   operating system's floating-point library to handle
-* stack frame formats $3, $4 and $7
+* stack frame formats $3 and $4
 
 ## Testing Across Models
 

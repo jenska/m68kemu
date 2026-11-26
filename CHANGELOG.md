@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
 
 ## [Unreleased]
 
+### Added
+
+- The MC68040 model (`WithModel(M68040)`), for now without its FPU and
+  without MOVE16, CINV and CPUSH: the MC68030 integer unit, the 68040's
+  MOVEC registers, and its MMU (`mmu.MC68040`, built in): three-level
+  tables for 4 KB or 8 KB pages from URP and SRP, separate instruction and
+  data ATCs and transparent translation registers, PFLUSH(N), PFLUSHA(N)
+  and PTESTR/W. Access errors push the format $7 frame (with
+  `ExceptionStackFrameFormat7` for `ReadExceptionStackFrame`), address
+  errors a format $2 frame. See `doc/mc68040.md`
+- The registers `mmu.URP`, `mmu.ITT0`, `mmu.ITT1`, `mmu.DTT0` and
+  `mmu.DTT1`
+
+### Changed
+
+- `WithCoprocessor` is rejected on the MC68040, which has no coprocessor
+  interface
+
 ## [1.8.1] - 2026-10-15
 
 ### Removed

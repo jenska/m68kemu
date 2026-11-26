@@ -64,6 +64,7 @@ func (cpu *CPU) readTranslated(size Size, address uint32, ctx accessContext) (ui
 	t, ok := cpu.mmu.Translate(address, uint8(ctx.functionCode), false)
 	if !ok {
 		cpu.recordFault(address, ctx, size, 0)
+		cpu.fault.atc = true
 		return 0, BusError(address)
 	}
 	if size == Long && address&t.Mask > t.Mask-3 {
@@ -103,6 +104,7 @@ func (cpu *CPU) writeTranslated(size Size, address uint32, value uint32, ctx acc
 	t, ok := cpu.mmu.Translate(address, uint8(ctx.functionCode), true)
 	if !ok {
 		cpu.recordFault(address, ctx, size, value)
+		cpu.fault.atc = true
 		return BusError(address)
 	}
 	if size == Long && address&t.Mask > t.Mask-3 {
@@ -611,4 +613,33 @@ func (cpu *CPU) mmuAddress() (address uint32, ok bool, err error) {
 // instruction uses a control alterable addressing mode.
 func mmuControlAlterable(op uint16) bool {
 	return specIn(op, specControl&^(specPCDisp|specPCIndex))
+}
+
+// mmu040Instruction runs the MC68040's MMU instructions, which take their
+// function code from DFC and their address from An: PFLUSHN (An) and
+// PFLUSH (An) flush the page's entries (PFLUSHN keeps global ones),
+// PFLUSHAN and PFLUSHA all entries (PFLUSHAN keeps global ones), and PTESTW
+// and PTESTR (An) search the tables for the address and set MMUSR. They are
+// privileged.
+func mmu040Instruction(cpu *CPU) error {
+	if ok, err := cpu.requireSupervisor(); !ok {
+		return err
+	}
+	address, fc := cpu.regs.A[cpu.regs.IR&7], uint8(cpu.regs.DFC&7)
+	if cpu.regs.IR&0xffe0 == 0xf500 {
+		switch (cpu.regs.IR >> 3) & 3 {
+		case 0: // PFLUSHN (An)
+			cpu.mmu.Flush(fc, 4, address, true, false)
+		case 1: // PFLUSH (An)
+			cpu.mmu.Flush(fc, 4, address, true, true)
+		case 2: // PFLUSHAN
+			cpu.mmu.Flush(0, 0, 0, false, false)
+		case 3: // PFLUSHA
+			cpu.mmu.FlushAll()
+		}
+	} else if _, err := cpu.mmu.Test(address, fc, 7, cpu.regs.IR&0x0020 == 0); err != nil {
+		return cpu.mmuException(err)
+	}
+	cpu.refreshTranslation()
+	return nil
 }

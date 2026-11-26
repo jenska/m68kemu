@@ -18,8 +18,7 @@ const (
 	modelCount
 )
 
-// ErrModelUnsupported is returned by NewCPU for a model that is not
-// implemented yet. The MC68000 to MC68030 are implemented so far.
+// ErrModelUnsupported is returned by NewCPU for a model it does not know.
 var ErrModelUnsupported = errors.New("m68kemu: CPU model not supported")
 
 // ErrBusInUse is returned by NewCPU for a bus that already serves another
@@ -47,7 +46,7 @@ func (m Model) addressMask() uint32 {
 
 // implemented reports whether NewCPU accepts model m.
 func (m Model) implemented() bool {
-	return m >= M68000 && m <= M68030
+	return m >= M68000 && m <= M68040
 }
 
 // WithModel selects the CPU model; the default is M68000. NewCPU returns

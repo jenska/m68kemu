@@ -36,6 +36,8 @@ var handlers = map[string]struct{ vector, address uint32 }{
 	"access":  {m68kemu.XMMUAccessLevel, 0x6400},
 	"illegal": {m68kemu.XIllegal, 0x6500},
 	"trap":    {7, 0x6600}, // TRAPcc, cpTRAPcc
+	"address": {m68kemu.XAddressError, 0x6700},
+	"linef":   {m68kemu.XLineF, 0x6800},
 }
 
 func pageDescriptor(page uint32) uint32 { return tableB + page*4 }

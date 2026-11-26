@@ -279,6 +279,7 @@ func TestMC68851Attach(t *testing.T) {
 		{m68kemu.WithModel(m68kemu.M68030), m68kemu.WithMC68851()},
 		{m68kemu.WithModel(m68kemu.M68010), m68kemu.WithMC68851()},
 		{m68kemu.WithModel(m68kemu.M68020), m68kemu.WithMC68851(), m68kemu.WithCoprocessor(0, nil)},
+		{m68kemu.WithModel(m68kemu.M68040), m68kemu.WithCoprocessor(1, nil)},
 	} {
 		if _, err := m68kemu.NewCPU(bus(), opts...); !errors.Is(err, m68kemu.ErrCoprocessorUnsupported) {
 			t.Errorf("%d options: %v, want ErrCoprocessorUnsupported", len(opts), err)

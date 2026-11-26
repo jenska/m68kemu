@@ -344,6 +344,8 @@ type (
 		// status word and data output buffer.
 		size  Size
 		value uint32
+		// atc is set for a fault the MMU reported rather than the bus.
+		atc bool
 	}
 
 	// CPU is an emulated 68000-family processor, returned by NewCPU.
@@ -475,6 +477,7 @@ const (
 	ExceptionStackFrameFormat9                                  // MC68020: coprocessor mid-instruction
 	ExceptionStackFrameFormatA                                  // MC68020: short bus fault
 	ExceptionStackFrameFormatB                                  // MC68020: long bus fault
+	ExceptionStackFrameFormat7                                  // MC68040: access error
 )
 
 const (
@@ -1639,7 +1642,7 @@ func NewCPU(bus *Bus, opts ...Option) (*CPU, error) {
 		return nil, fmt.Errorf("%w: %v", ErrModelUnsupported, cfg.model)
 	}
 	for _, a := range cfg.coprocessors {
-		if cfg.model < M68020 || a.id < 0 || a.id > 7 || a.id == 0 && (cfg.model == M68030 || cfg.mc68851) {
+		if cfg.model < M68020 || cfg.model >= M68040 || a.id < 0 || a.id > 7 || a.id == 0 && (cfg.model == M68030 || cfg.mc68851) {
 			return nil, fmt.Errorf("%w: ID %d on the %v", ErrCoprocessorUnsupported, a.id, cfg.model)
 		}
 	}
@@ -1665,6 +1668,8 @@ func newCPU(bus *Bus, cfg cpuConfig) (*CPU, error) {
 	switch {
 	case cfg.model == M68030:
 		c.mmu = mmu.NewMC68030(physicalMemory{&c})
+	case cfg.model == M68040:
+		c.mmu = mmu.NewMC68040(physicalMemory{&c})
 	case cfg.mc68851 && cfg.model == M68020:
 		c.pmmu = mmu.NewMC68851(physicalMemory{&c})
 		c.mmu = c.pmmu
@@ -2202,7 +2207,8 @@ func ReadExceptionStackFrame(bus AddressBus, sp uint32, format ExceptionStackFra
 		frame.SR = uint16(read(Word, 8))
 		frame.PC = read(Long, 10)
 	case ExceptionStackFrameFormat0, ExceptionStackFrameFormat8, ExceptionStackFrameFormat1,
-		ExceptionStackFrameFormat2, ExceptionStackFrameFormat9, ExceptionStackFrameFormatA, ExceptionStackFrameFormatB:
+		ExceptionStackFrameFormat2, ExceptionStackFrameFormat9, ExceptionStackFrameFormatA, ExceptionStackFrameFormatB,
+		ExceptionStackFrameFormat7:
 		frame.SR = uint16(read(Word, 0))
 		frame.PC = read(Long, 2)
 		frame.VectorOffset = uint16(read(Word, 6)) & 0x0fff
@@ -2215,6 +2221,9 @@ func ReadExceptionStackFrame(bus AddressBus, sp uint32, format ExceptionStackFra
 			frame.InstructionInput = uint16(read(Word, 24))
 		case ExceptionStackFrameFormat2, ExceptionStackFrameFormat9:
 			frame.InstructionAddress = read(Long, 8)
+		case ExceptionStackFrameFormat7:
+			frame.StatusWord = uint16(read(Word, 12))
+			frame.FaultAddress = read(Long, 20)
 		case ExceptionStackFrameFormatA, ExceptionStackFrameFormatB:
 			frame.StatusWord = uint16(read(Word, 10))
 			frame.DataOutput = read(Long, 24)

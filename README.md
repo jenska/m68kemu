@@ -151,9 +151,13 @@ cpu, err := m68kemu.NewCPU(bus, m68kemu.WithModel(m68kemu.M68020), m68kemu.WithM
 
 [doc/mmu.md](doc/mmu.md) has the details.
 
-The constant `M68040` exist for the model on the
-[roadmap](doc/roadmap.md). Until a model is implemented, `NewCPU` returns
-an error that matches `m68kemu.ErrModelUnsupported` with `errors.Is`.
+### MC68040
+
+`WithModel(M68040)` gives an MC68040 with its MMU (the MC68030's integer
+unit, the 68040's MOVEC registers, MMU, PFLUSH and PTEST, and its format $7
+access error frame) but no FPU yet, as an MC68LC040. MOVE16, CINV, CPUSH and
+the on-chip FPU follow; until then they take the line-F exception.
+[doc/mc68040.md](doc/mc68040.md) has the details.
 
 ### FPU (MC68881/MC68882)
 

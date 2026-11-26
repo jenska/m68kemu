@@ -70,6 +70,14 @@ func register68020(b *tableBuilder) {
 		b.add(coprocessorInstruction, 0xf000|kind<<6, 0xf1c0, 0, constantCycles(4))
 	}
 	b.add(cas2, 0x0efc, 0xffff, 0, constantCycles(24))
+	if b.model >= M68040 {
+		// The MC68040's own MMU instructions, in place of coprocessor 2's
+		// cpSAVE and cpRESTORE slots: PFLUSHN, PFLUSH, PFLUSHAN, PFLUSHA
+		// (An) and PTESTW, PTESTR (An).
+		b.replace(mmu040Instruction, 0xf500, 0xffe0, 0, constantCycles(16))
+		b.replace(mmu040Instruction, 0xf548, 0xfff8, 0, constantCycles(24))
+		b.replace(mmu040Instruction, 0xf568, 0xfff8, 0, constantCycles(24))
+	}
 	for size := range uint16(3) {
 		b.add(chk2, 0x00c0|size<<9, 0xffc0, controlMask, constantCycles(18))
 	}
