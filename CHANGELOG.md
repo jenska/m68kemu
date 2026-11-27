@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-11-27
+
 ### Added
 
 - The MC68040 model (`WithModel(M68040)`): the MC68030 integer unit, the
