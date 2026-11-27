@@ -112,14 +112,15 @@ MC68881/MC68882 times, with the FPU running concurrently with the CPU.
 * MC68040 MMU afterwards; it works differently (fixed page sizes,
   separate instruction and data ATCs, `PTEST`/`PFLUSH` variants)
 
-### 6. MC68040 (done except the faithful reduced FPU; see [mc68040.md](mc68040.md))
+### 6. MC68040 (done; see [mc68040.md](mc68040.md))
 
 * the model with its MMU and the format $7 access error frame (done)
 * `MOVE16`, `CINV`, `CPUSH` (done)
 * the FPU (done, executing the whole MC68881 set)
-* the reduced FPU as an option: unimplemented FPU instructions raise
-  exceptions for the operating system's floating-point library to handle
-* stack frame formats $3 and $4
+* the reduced FPU as an option (done): unimplemented FPU instructions and
+  unsupported data types raise exceptions for the operating system's
+  floating-point library (the M68040FPSP) to handle
+* stack frame format $3 (done) and $4
 
 ## Testing Across Models
 

@@ -1,4 +1,4 @@
-package fpu_test
+package cir_test
 
 import (
 	"math"
@@ -6,6 +6,7 @@ import (
 
 	"github.com/jenska/m68kemu"
 	"github.com/jenska/m68kemu/fpu"
+	"github.com/jenska/m68kemu/fpu/cir"
 
 	asm "github.com/jenska/m68kasm"
 )
@@ -36,7 +37,7 @@ func runProgram(t *testing.T, f *fpu.FPU, source string, data map[uint32]uint32)
 	for addr, v := range data {
 		ram.Write(m68kemu.Long, addr, v)
 	}
-	cpu, err := m68kemu.NewCPU(m68kemu.NewBus(ram, fpu.NewCIR(f, cirBase)))
+	cpu, err := m68kemu.NewCPU(m68kemu.NewBus(ram, cir.New(f, cirBase)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +242,7 @@ done:   BRA.S   done
 
 func TestCIRUnknownCommandAndReset(t *testing.T) {
 	f := fpu.New(fpu.MC68881)
-	c := fpu.NewCIR(f, cirBase)
+	c := cir.New(f, cirBase)
 	c.Write(m68kemu.Word, cirBase+0x0a, 0x0005) // undefined opmode
 	if r, _ := c.Read(m68kemu.Word, cirBase); r != 0x1c00|11 {
 		t.Fatalf("response to an undefined command = %04x, want the F-line vector %04x", r, 0x1c00|11)
@@ -259,7 +260,7 @@ func TestCIRUnknownCommandAndReset(t *testing.T) {
 // cirIO drives a CIR directly, without a CPU.
 type cirIO struct {
 	t *testing.T
-	c *fpu.CIR
+	c *cir.CIR
 }
 
 func (io cirIO) write(s m68kemu.Size, offset, v uint32) {
@@ -283,7 +284,7 @@ func (io cirIO) writeLong(offset, v uint32) {
 
 func TestCIRDynamicRegisterAndInstructionAddress(t *testing.T) {
 	f := fpu.New(fpu.MC68881)
-	io := cirIO{t, fpu.NewCIR(f, cirBase)}
+	io := cirIO{t, cir.New(f, cirBase)}
 	io.writeLong(0x18, 0x00012344) // instruction address
 	io.write(m68kemu.Word, 0x0a, 0x4000)
 	io.writeLong(0x10, 3) // FMOVE.L #3,FP0
@@ -310,7 +311,7 @@ func TestCIRDynamicRegisterAndInstructionAddress(t *testing.T) {
 
 func TestCIRRestore(t *testing.T) {
 	f := fpu.New(fpu.MC68881)
-	io := cirIO{t, fpu.NewCIR(f, cirBase)}
+	io := cirIO{t, cir.New(f, cirBase)}
 	io.write(m68kemu.Word, 0x06, 0x1f18) // idle frame: 24 bytes follow
 	for range 6 {
 		io.writeLong(0x10, 0)
@@ -339,7 +340,7 @@ func TestCIRRestore(t *testing.T) {
 
 func TestCIRAbort(t *testing.T) {
 	f := fpu.New(fpu.MC68881)
-	io := cirIO{t, fpu.NewCIR(f, cirBase)}
+	io := cirIO{t, cir.New(f, cirBase)}
 	io.write(m68kemu.Word, 0x0a, 0x5400) // FMOVE.D <ea>,FP0, waiting for 8 bytes
 	io.write(m68kemu.Word, 0x02, 0x0001) // abort
 	if r := io.read(m68kemu.Word, 0); r != 0x0802 {
@@ -349,5 +350,34 @@ func TestCIRAbort(t *testing.T) {
 	io.writeLong(0x10, 0)
 	if !f.FP[0].IsNaN() {
 		t.Fatalf("operand written after abort was taken: FP0 = %v", f.FP[0])
+	}
+}
+
+func TestCIRBusy(t *testing.T) {
+	var clock uint64
+	c := cir.New(fpu.New(fpu.MC68881), cirBase)
+	c.Clock = func() uint64 { return clock }
+	response := func() uint32 {
+		v, _ := c.Read(m68kemu.Word, cirBase)
+		return v
+	}
+
+	c.Write(m68kemu.Word, cirBase+0x0a, 0x0004) // FSQRT.X FP0,FP0
+	c.Write(m68kemu.Word, cirBase+0x0a, 0x0422) // FADD.X FP1,FP0 queues behind it
+	for _, tt := range []struct {
+		clock uint64
+		busy  bool
+	}{{0, true}, {106, true}, {107, true}, {157, true}, {158, false}} {
+		clock = tt.clock
+		if got := response() == 0x8900; got != tt.busy {
+			t.Fatalf("at clock %d: response %04x, busy %v; want busy %v", tt.clock, response(), got, tt.busy)
+		}
+	}
+
+	clock = 200
+	c.Write(m68kemu.Word, cirBase+0x0a, 0x0004)
+	clock = 10 // a CPU reset restarts the clock
+	if r := response(); r == 0x8900 {
+		t.Fatalf("after the clock went backwards: response %04x, want idle", r)
 	}
 }

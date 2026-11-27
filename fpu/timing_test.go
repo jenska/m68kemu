@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jenska/m68kemu"
 	"github.com/jenska/m68kemu/fpu"
 )
 
@@ -70,34 +69,5 @@ done:	BRA.S    done
 	// LEA abs.L 12, FMOVE 4, then the CPU waits 77 cycles for the result.
 	if got := cpu.Cycles(); got != 12+4+77 {
 		t.Fatalf("LEA, FMOVE.D FP0,(A0): %d cycles, want %d", got, 12+4+77)
-	}
-}
-
-func TestCIRBusy(t *testing.T) {
-	var clock uint64
-	c := fpu.NewCIR(fpu.New(fpu.MC68881), cirBase)
-	c.Clock = func() uint64 { return clock }
-	response := func() uint32 {
-		v, _ := c.Read(m68kemu.Word, cirBase)
-		return v
-	}
-
-	c.Write(m68kemu.Word, cirBase+0x0a, 0x0004) // FSQRT.X FP0,FP0
-	c.Write(m68kemu.Word, cirBase+0x0a, 0x0422) // FADD.X FP1,FP0 queues behind it
-	for _, tt := range []struct {
-		clock uint64
-		busy  bool
-	}{{0, true}, {106, true}, {107, true}, {157, true}, {158, false}} {
-		clock = tt.clock
-		if got := response() == 0x8900; got != tt.busy {
-			t.Fatalf("at clock %d: response %04x, busy %v; want busy %v", tt.clock, response(), got, tt.busy)
-		}
-	}
-
-	clock = 200
-	c.Write(m68kemu.Word, cirBase+0x0a, 0x0004)
-	clock = 10 // a CPU reset restarts the clock
-	if r := response(); r == 0x8900 {
-		t.Fatalf("after the clock went backwards: response %04x, want idle", r)
 	}
 }

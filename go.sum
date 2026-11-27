@@ -1,10 +1,6 @@
 github.com/jenska/float v1.3.0 h1:tF+2/DMHQcprZBDlNLkDAaMMDBtJKzzCzogE9zW4k50=
 github.com/jenska/float v1.3.0/go.mod h1:J4Xfmq7s7hJNl6c+MOh87gIyH07WumTztYtEp8puV7g=
-github.com/jenska/m68kasm v1.6.3 h1:vi4w/UQI7cveZJsyq1zHEDF8uHlD8Ssc4wfvxp1RAFo=
-github.com/jenska/m68kasm v1.6.3/go.mod h1:0791j2jGF9H6JrtHde3qYZxCt2pJbQwT3VP7x/UZqYU=
-github.com/jenska/m68kasm v1.6.4 h1:rYNapVdxoz6JX9iIYgScbpqglSvlTj/8Pcjtnu9GIbk=
-github.com/jenska/m68kasm v1.6.4/go.mod h1:0791j2jGF9H6JrtHde3qYZxCt2pJbQwT3VP7x/UZqYU=
-github.com/jenska/m68kasm v1.6.5 h1:3HWhJW8RSvE3VztORMQNfi8RSdT0XSKYx6veQ3ImaRQ=
-github.com/jenska/m68kasm v1.6.5/go.mod h1:0791j2jGF9H6JrtHde3qYZxCt2pJbQwT3VP7x/UZqYU=
-github.com/jenska/m68kdasm v1.4.1 h1:zQ4X+zB3cLanX6kOdJLGKXdvxWDfkAhVygGaG692Ucs=
-github.com/jenska/m68kdasm v1.4.1/go.mod h1:L4/71s3PNvdTUeUBXHcj6MEDSAcZ2FPw8+dIr4nk8n4=
+github.com/jenska/m68kasm v1.6.7 h1:17WM9vdaaGNtR9tsrj0Fk6CvYWr8rVFoeoYjvXk+84Q=
+github.com/jenska/m68kasm v1.6.7/go.mod h1:0791j2jGF9H6JrtHde3qYZxCt2pJbQwT3VP7x/UZqYU=
+github.com/jenska/m68kdasm v1.4.2 h1:Lg3FG2xhwFlf/jJF5W5+/UET9b/MAWbIlaTaUuBtHaI=
+github.com/jenska/m68kdasm v1.4.2/go.mod h1:NOBWlLvotNY7OPaW32hkzE0Jq04ebQPx76vRmUyJuEU=

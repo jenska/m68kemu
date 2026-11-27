@@ -157,21 +157,25 @@ cpu, err := m68kemu.NewCPU(bus, m68kemu.WithModel(m68kemu.M68020), m68kemu.WithM
 68040's MOVEC registers, MMU, PFLUSH and PTEST, MOVE16, CINV and CPUSH, its
 format $7 access error frame, and its on-chip FPU, which executes the whole
 MC68881 instruction set (also what the real chip leaves to software) and
-which `cpu.FPU()` returns. `WithoutFPU()` gives an MC68LC040.
+which `cpu.FPU()` returns. `WithReducedFPU()` makes the FPU trap what the
+real chip leaves to the M68040FPSP, with the FSAVE frames the FPSP reads;
+`WithoutFPU()` gives an MC68LC040.
 [doc/mc68040.md](doc/mc68040.md) has the details.
 
 ### FPU (MC68881/MC68882)
 
-Package `github.com/jenska/m68kemu/fpu` emulates the MC68881 and MC68882 on
-top of [github.com/jenska/float](https://github.com/jenska/float). On a 68000
-machine the FPU is a memory-mapped peripheral; `fpu.NewCIR` puts its
-coprocessor interface registers on the bus, for example at `$FFFA40` as in
-the Atari Mega ST (SFP004) and Mega STE:
+Package `github.com/jenska/m68kemu/fpu` emulates the MC68881 and MC68882 (and
+the MC68040's on-chip FPU) on top of
+[github.com/jenska/float](https://github.com/jenska/float). On a 68000
+machine the FPU is a memory-mapped peripheral; `cir.New` from package
+`github.com/jenska/m68kemu/fpu/cir` puts its coprocessor interface registers
+on the bus, for example at `$FFFA40` as in the Atari Mega ST (SFP004) and
+Mega STE:
 
 ```go
 ram := m68kemu.NewRAM(0, 4*1024*1024)
 fpu68881 := fpu.New(fpu.MC68881)
-bus := m68kemu.NewBus(ram, fpu.NewCIR(fpu68881, 0xfffa40))
+bus := m68kemu.NewBus(ram, cir.New(fpu68881, 0xfffa40))
 cpu, err := m68kemu.NewCPU(bus)
 ```
 
@@ -196,8 +200,8 @@ On a 68000, set `CIR.Clock` and the response CIR reports busy while a command
 runs, so polling loops behave as on the real card:
 
 ```go
-cir := fpu.NewCIR(fpu68881, 0xfffa40)
-cir.Clock = cpu.Cycles
+c := cir.New(fpu68881, 0xfffa40)
+c.Clock = cpu.Cycles
 ```
 
 [doc/fpu.md](doc/fpu.md) has the details and the simplifications.

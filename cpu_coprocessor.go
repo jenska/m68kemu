@@ -3,6 +3,8 @@ package m68kemu
 import (
 	"encoding/binary"
 	"errors"
+
+	"github.com/jenska/m68kemu/fpu"
 )
 
 // Coprocessor is a coprocessor attached through the MC68020 coprocessor
@@ -139,12 +141,19 @@ func (cpu *CPU) cpGeneral(cp Coprocessor, id uint16) error {
 	}
 	in, out := cp.Operands(uint16(cmd), dynamic)
 	var location cpOperand
+	var effectiveAddress uint32
 	if in > 0 || out > 0 {
 		if location, err = cpu.cpOperandLocation(max(in, out)); err != nil {
 			return err
 		}
 		if location.kind == cpOperandRegister && max(in, out) > 4 {
 			return errCoprocessorRejected // a register holds at most a long
+		}
+		if location.kind == cpOperandMemory {
+			effectiveAddress = location.address
+			if location.register != nil { // (An)+
+				effectiveAddress = *location.register
+			}
 		}
 	}
 	var operand []byte
@@ -158,6 +167,13 @@ func (cpu *CPU) cpGeneral(cp Coprocessor, id uint16) error {
 		}
 	}
 	result, err := cp.Execute(uint16(cmd), dynamic, operand)
+	var trap *fpu.Trap
+	if errors.As(err, &trap) {
+		// The reduced MC68040 FPU leaves the instruction to software. The
+		// stacked PC is the next instruction's.
+		cpu.overrideInstructionCycles(exceptionCyclesIllegal)
+		return cpu.raiseExceptionFrame(uint32(trap.Vector), cpu.regs.SR|srSupervisor, cpu.regs.PC, cpu.regs.PC, trap.Format, effectiveAddress)
+	}
 	if err != nil {
 		return errCoprocessorRejected
 	}

@@ -181,3 +181,18 @@ done:	NOP
 		t.Fatalf("D1 = %d, D0 = %x; want 4 passes and ffff", regs.D[1], regs.D[0]&0xffff)
 	}
 }
+
+// countLines returns the 1-based line of the first line starting with label.
+func countLines(source, label string) int {
+	line := 1
+	for i := 0; i < len(source); i++ {
+		if source[i] == '\n' {
+			line++
+			continue
+		}
+		if i+len(label) <= len(source) && source[i:i+len(label)] == label && (i == 0 || source[i-1] == '\n') {
+			return line
+		}
+	}
+	return -1
+}

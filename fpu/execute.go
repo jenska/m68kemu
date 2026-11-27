@@ -1,4 +1,4 @@
-package fpcore
+package fpu
 
 import (
 	"encoding/binary"
@@ -36,20 +36,31 @@ type Operation struct {
 	In, Out int
 }
 
-// Decode decodes the command word of a general instruction.
-func Decode(cmd uint16) (Operation, error) {
+// Decode decodes the command word of a general instruction of the MC68881
+// or MC68882.
+func Decode(cmd uint16) (Operation, error) { return DecodeFor(MC68882, cmd) }
+
+// DecodeFor decodes the command word of a general instruction of model m.
+// The MC68040 adds the opmodes that round to single or double precision.
+func DecodeFor(m Model, cmd uint16) (Operation, error) {
 	op := Operation{Command: cmd, Register: -1}
 	src := Format((cmd >> 10) & 7)
+	valid := func(opmode uint16) bool {
+		if _, _, ok := rounded040(opmode); ok {
+			return m == MC68040
+		}
+		return validOpmode(opmode)
+	}
 	switch cmd >> 13 {
 	case classRegister:
-		if !validOpmode(cmd & 0x7f) {
+		if !valid(cmd & 0x7f) {
 			return op, ErrUnimplemented
 		}
 	case classMemory:
 		if src == 7 { // FMOVECR
 			return op, nil
 		}
-		if !validOpmode(cmd & 0x7f) {
+		if !valid(cmd & 0x7f) {
 			return op, ErrUnimplemented
 		}
 		op.In = src.Size()
@@ -148,6 +159,39 @@ func validOpmode(opmode uint16) bool {
 	return validOpmodes[opmode&0x7f]
 }
 
+// rounded040 maps the MC68040's FSxxx and FDxxx opmodes, which round their
+// result to single or double precision whatever the FPCR selects, to the
+// operation and that precision.
+func rounded040(opmode uint16) (base uint16, precision int, ok bool) {
+	if opmode&0x40 == 0 {
+		return 0, 0, false
+	}
+	switch opmode &^ 0x04 {
+	case 0x40: // FSMOVE, FDMOVE
+		base = 0x00
+	case 0x41: // FSSQRT, FDSQRT
+		base = 0x04
+	case 0x58: // FSABS, FDABS
+		base = 0x18
+	case 0x5a: // FSNEG, FDNEG
+		base = 0x1a
+	case 0x60: // FSDIV, FDDIV
+		base = 0x20
+	case 0x62: // FSADD, FDADD
+		base = 0x22
+	case 0x63: // FSMUL, FDMUL
+		base = 0x23
+	case 0x68: // FSSUB, FDSUB
+		base = 0x28
+	default:
+		return 0, 0, false
+	}
+	if opmode&0x04 != 0 {
+		return base, 64, true
+	}
+	return base, 32, true
+}
+
 func isValidOpmode(opmode uint16) bool {
 	switch {
 	case opmode <= 0x04, opmode == 0x06, opmode >= 0x08 && opmode <= 0x0a,
@@ -167,6 +211,12 @@ func (f *FPU) Execute(op Operation, dynamic uint32, in []byte) ([]byte, error) {
 		return nil, errors.New("fpu: operand too short")
 	}
 	f.null = false
+	f.frame = nil
+	if f.reduced {
+		if err := f.reducedTrap(op, in); err != nil {
+			return nil, err
+		}
+	}
 	cmd := op.Command
 	src := Format((cmd >> 10) & 7)
 	dst := int(cmd>>7) & 7
@@ -253,6 +303,9 @@ func controlRegisters(list Format) []Format {
 // (dst). exc holds the exceptions of the source conversion.
 func (f *FPU) arithmetic(opmode uint16, dst int, src float.X80, exc uint8) {
 	e := f.prepare()
+	if base, precision, ok := rounded040(opmode); ok {
+		opmode, e.RoundingPrecision = base, precision
+	}
 	d := f.FP[dst]
 	signaling := src.IsSignalingNaN()
 	dyadic := opmode >= 0x20 && opmode <= 0x28 || opmode == 0x38

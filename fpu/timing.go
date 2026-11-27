@@ -1,4 +1,4 @@
-package fpcore
+package fpu
 
 import "math/bits"
 
@@ -92,6 +92,9 @@ func (f *FPU) Cycles(op Operation, dynamic uint32) int {
 	cmd := op.Command
 	src := Format((cmd >> 10) & 7)
 	opmode := cmd & 0x7f
+	if base, _, ok := rounded040(opmode); ok {
+		opmode = base
+	}
 	switch cmd >> 13 {
 	case classRegister:
 		if !validOpmode(opmode) {

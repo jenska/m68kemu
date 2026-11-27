@@ -1,4 +1,4 @@
-package fpcore
+package fpu
 
 // Coprocessor returns f as an m68kemu.Coprocessor, for an MC68020 or later:
 //
@@ -26,7 +26,7 @@ type Coprocessor struct {
 // decode returns Decode(cmd), which depends on cmd alone.
 func (c *Coprocessor) decode(cmd uint16) (Operation, error) {
 	if !c.decoded || c.op.Command != cmd {
-		c.op, c.err = Decode(cmd)
+		c.op, c.err = DecodeFor(c.model, cmd)
 		c.decoded = true
 	}
 	return c.op, c.err

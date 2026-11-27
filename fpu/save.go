@@ -1,4 +1,4 @@
-package fpcore
+package fpu
 
 import (
 	"encoding/binary"
@@ -56,6 +56,11 @@ func (f *FPU) FrameHeader() uint32 {
 // frame otherwise. The idle frame of the MC68881 and MC68882 records a
 // pending exception in its first byte; the rest is zero.
 func (f *FPU) Save() []byte {
+	if f.frame != nil { // the state of a reduced MC68040's trap
+		frame := f.frame
+		f.frame = nil
+		return frame
+	}
 	frame := binary.BigEndian.AppendUint32(nil, f.FrameHeader())
 	if f.null || f.idleSize() == 0 {
 		return frame
@@ -81,7 +86,11 @@ func (f *FPU) Restore(frame []byte) error {
 		if header>>24 != version040 || size != 0 && size != unimp040 && size != busy040 || len(frame) != 4+size {
 			return ErrFrameFormat
 		}
-		f.null, f.pending = false, 0
+		if size == 0 {
+			f.null, f.pending, f.frame = false, 0, nil
+		} else {
+			f.restoreState040(frame)
+		}
 		return nil
 	case header>>24 == idleVersion && int(header>>16&0xff) == f.idleSize() && len(frame) == 4+f.idleSize():
 		f.null = false

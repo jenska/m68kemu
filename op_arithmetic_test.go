@@ -1039,25 +1039,23 @@ func TestAddSubAddressRegisterSource(t *testing.T) {
 	}
 }
 
-// TestNBCDMemoryOperands covers the memory forms besides -(An). The opcodes
-// are encoded by hand because m68kasm only accepts Dn and -(An) for NBCD.
+// TestNBCDMemoryOperands covers the memory forms besides -(An).
 func TestNBCDMemoryOperands(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		code   []byte
 		addr   uint32
 		postA0 uint32
 	}{
-		{"NBCD (A0)", []byte{0x48, 0x10}, 0x3000, 0x3000},
-		{"NBCD (A0)+", []byte{0x48, 0x18}, 0x3000, 0x3001},
-		{"NBCD 4(A0)", []byte{0x48, 0x28, 0x00, 0x04}, 0x3004, 0x3000},
-		{"NBCD $3010.W", []byte{0x48, 0x38, 0x30, 0x10}, 0x3010, 0x3000},
-		{"NBCD $3010.L", []byte{0x48, 0x39, 0x00, 0x00, 0x30, 0x10}, 0x3010, 0x3000},
+		{"NBCD (A0)", 0x3000, 0x3000},
+		{"NBCD (A0)+", 0x3000, 0x3001},
+		{"NBCD 4(A0)", 0x3004, 0x3000},
+		{"NBCD $3010.W", 0x3010, 0x3000},
+		{"NBCD $3010.L", 0x3010, 0x3000},
 	} {
 		cpu, ram := newEnvironment(t)
 		cpu.regs.A[0] = 0x3000
 		_ = ram.Write(Byte, tc.addr, 0x25)
-		for i, b := range tc.code {
+		for i, b := range assemble(t, tc.name) {
 			_ = ram.Write(Byte, cpu.regs.PC+uint32(i), uint32(b))
 		}
 		if err := cpu.Step(); err != nil {

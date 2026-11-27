@@ -9,8 +9,10 @@ interface of 68000 machines (4b), the F-line instructions on the 68020/030
 **Status: 4a, 4b and 4c are done.** On an MC68020 or MC68030,
 `FPU.Coprocessor` attaches the FPU through the CPU's coprocessor interface
 ([mc68020.md](mc68020.md)). The MC68040's on-chip FPU is the same engine,
-with model `fpu.MC68040` ([mc68040.md](mc68040.md)); it lives in
-`internal/fpcore`, and package `fpu` exports it through type aliases. The tests run 68000 programs that drive the
+with model `fpu.MC68040` ([mc68040.md](mc68040.md)). Package `fpu` holds
+the FPU and does not depend on the CPU, so the core can build the MC68040's
+FPU from it; the memory-mapped interface of 4b is the subpackage `fpu/cir`.
+The tests run 68000 programs that drive the
 memory-mapped FPU with the command words and polling loops of the SFP004
 library.
 
@@ -94,7 +96,8 @@ ST (SFP004 card) and Mega STE put them at `$FFFA40`:
 | `$18` | instruction address | write long |
 | `$1C` | operand address | read/write long |
 
-`fpu.CIR` is a bus device with this layout at a configurable base address.
+`cir.CIR` (package `fpu/cir`, created with `cir.New`) is a bus device with
+this layout at a configurable base address.
 Software writes a command word, reads the response CIR, moves operands
 through the operand CIR and polls the response until the command has
 finished. The operand CIR is a byte stream: the 68000 bus splits a long

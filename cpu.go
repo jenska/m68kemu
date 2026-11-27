@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jenska/m68kemu/internal/fpcore"
+	"github.com/jenska/m68kemu/fpu"
 	"github.com/jenska/m68kemu/mmu"
 )
 
@@ -430,7 +430,7 @@ type (
 		mmu  mmu.MMU
 		pmmu *mmu.MC68851
 		// fpu is the on-chip FPU of an MC68040, attached as coprocessor 1.
-		fpu         *fpcore.FPU
+		fpu         *fpu.FPU
 		translating bool
 		// coprocessors are attached by ID through WithCoprocessor.
 		coprocessors [8]Coprocessor
@@ -481,6 +481,7 @@ const (
 	ExceptionStackFrameFormatA                                  // MC68020: short bus fault
 	ExceptionStackFrameFormatB                                  // MC68020: long bus fault
 	ExceptionStackFrameFormat7                                  // MC68040: access error
+	ExceptionStackFrameFormat3                                  // MC68040: floating-point post-instruction (effective address)
 )
 
 const (
@@ -990,6 +991,14 @@ func (cpu *CPU) trapException(vector uint32) error {
 }
 
 func (cpu *CPU) raiseExceptionWithPC(vector uint32, newSR uint16, stackedPC uint32, exceptionPC uint32) error {
+	return cpu.raiseExceptionFrame(vector, newSR, stackedPC, exceptionPC, -1, 0)
+}
+
+// raiseExceptionFrame is raiseExceptionWithPC with the frame format chosen
+// by the caller: frameFormat 2 or 3 pushes address as the frame's extra long
+// (the effective address of an MC68040 floating-point exception), and -1
+// picks the format the vector uses.
+func (cpu *CPU) raiseExceptionFrame(vector uint32, newSR uint16, stackedPC, exceptionPC uint32, frameFormat int, address uint32) error {
 	if vector > 255 {
 		return fmt.Errorf("invalid vector %d", vector)
 	}
@@ -997,6 +1006,12 @@ func (cpu *CPU) raiseExceptionWithPC(vector uint32, newSR uint16, stackedPC uint
 	vectorOffset := vector << 2
 	originalSR := cpu.regs.SR
 	opcodeAddress := cpu.currentOpcodeAddress(exceptionPC)
+	if frameFormat < 0 {
+		frameFormat, address = 0, opcodeAddress
+		if cpu.model >= M68020 && usesFormat2(vector) {
+			frameFormat = 2
+		}
+	}
 	cpu.inException = true
 	defer func() {
 		cpu.inException = false
@@ -1010,15 +1025,17 @@ func (cpu *CPU) raiseExceptionWithPC(vector uint32, newSR uint16, stackedPC uint
 	var instructionAddress uint32
 	if cpu.model != M68000 {
 		format = ExceptionStackFrameFormat0
-		frameFormat := uint16(0)
-		if cpu.model >= M68020 && usesFormat2(vector) {
-			format, frameFormat = ExceptionStackFrameFormat2, 2
-			instructionAddress = opcodeAddress
+		if frameFormat == 2 || frameFormat == 3 {
+			format = ExceptionStackFrameFormat2
+			if frameFormat == 3 {
+				format = ExceptionStackFrameFormat3
+			}
+			instructionAddress = address
 			if err := cpu.pushException(Long, instructionAddress); err != nil {
 				return err
 			}
 		}
-		if err := cpu.pushException(Word, uint32(formatWord(frameFormat, vector))); err != nil {
+		if err := cpu.pushException(Word, uint32(formatWord(uint16(frameFormat), vector))); err != nil {
 			return err
 		}
 	}
@@ -1677,7 +1694,8 @@ func newCPU(bus *Bus, cfg cpuConfig) (*CPU, error) {
 	case cfg.model == M68040:
 		c.mmu = mmu.NewMC68040(physicalMemory{&c})
 		if !cfg.noFPU {
-			c.fpu = fpcore.New(fpcore.MC68040)
+			c.fpu = fpu.New(fpu.MC68040)
+			c.fpu.SetReduced(cfg.reducedFPU)
 			cp := c.fpu.Coprocessor()
 			c.coprocessors[1], c.coprocessorTimings[1] = cp, cp
 		}
@@ -2219,7 +2237,7 @@ func ReadExceptionStackFrame(bus AddressBus, sp uint32, format ExceptionStackFra
 		frame.PC = read(Long, 10)
 	case ExceptionStackFrameFormat0, ExceptionStackFrameFormat8, ExceptionStackFrameFormat1,
 		ExceptionStackFrameFormat2, ExceptionStackFrameFormat9, ExceptionStackFrameFormatA, ExceptionStackFrameFormatB,
-		ExceptionStackFrameFormat7:
+		ExceptionStackFrameFormat7, ExceptionStackFrameFormat3:
 		frame.SR = uint16(read(Word, 0))
 		frame.PC = read(Long, 2)
 		frame.VectorOffset = uint16(read(Word, 6)) & 0x0fff
@@ -2230,7 +2248,7 @@ func ReadExceptionStackFrame(bus AddressBus, sp uint32, format ExceptionStackFra
 			frame.DataOutput = read(Word, 16)
 			frame.DataInput = read(Word, 20)
 			frame.InstructionInput = uint16(read(Word, 24))
-		case ExceptionStackFrameFormat2, ExceptionStackFrameFormat9:
+		case ExceptionStackFrameFormat2, ExceptionStackFrameFormat9, ExceptionStackFrameFormat3:
 			frame.InstructionAddress = read(Long, 8)
 		case ExceptionStackFrameFormat7:
 			frame.StatusWord = uint16(read(Word, 12))

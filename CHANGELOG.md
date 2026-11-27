@@ -26,14 +26,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
   `fpu.MC68040`, which has the MC68040's FSAVE/FRESTORE frames and executes
   the whole MC68881 set
 - `fpu.Coprocessor`, the type `FPU.Coprocessor` returns
+- The MC68040's FSxxx and FDxxx instructions (FSADD, FDMUL and the others),
+  which round to single or double precision
+- `WithReducedFPU`: the MC68040's FPU traps the instructions (vector 11,
+  format $2) and data types (vector 55, formats $0 and $3) the real chip
+  leaves to the M68040FPSP, saves the FPSP's unimplemented-instruction and
+  busy frames, and on FRESTORE reports exceptions from them or completes the
+  instruction they hand back. `ExceptionStackFrameFormat3` for
+  `ReadExceptionStackFrame`
 
 ### Changed
 
 - `WithCoprocessor` is rejected on the MC68040, which has no coprocessor
   interface
-- The FPU engine moved to `internal/fpcore`; package `fpu` keeps its API
-  through type aliases. `FPU.Coprocessor` returns `*fpu.Coprocessor`
-  instead of `m68kemu.Coprocessor`; it still implements that interface
+- Package `fpu` no longer depends on the core, so the core can build the
+  MC68040's FPU from it. The memory-mapped coprocessor interface moved to
+  the new package `fpu/cir`: `cir.New` and `cir.CIR` replace `fpu.NewCIR`
+  and `fpu.CIR` (a breaking change for 68000 machines with a memory-mapped
+  FPU). `FPU.Coprocessor` returns `*fpu.Coprocessor` instead of
+  `m68kemu.Coprocessor`; it still implements that interface
+- The tests use m68kasm v1.6.7, which assembles the MC68040's FSxxx and
+  FDxxx instructions, all NBCD memory forms, `DS` and `DCB`; the tests no
+  longer encode instructions by hand
+- The disassembly in traces uses m68kdasm v1.4.2, which shows the FDBcc and
+  PDBcc targets, PTEST's address register and PMOVE of BADn/BACn correctly
 
 ## [1.8.1] - 2026-10-15
 

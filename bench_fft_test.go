@@ -13,6 +13,7 @@ import (
 	asm "github.com/jenska/m68kasm"
 	m68kemu "github.com/jenska/m68kemu"
 	"github.com/jenska/m68kemu/fpu"
+	"github.com/jenska/m68kemu/fpu/cir"
 )
 
 // The FFT benchmarks run the same in-place radix-2 decimation-in-time FFT in
@@ -455,11 +456,11 @@ func newFFTRun(tb testing.TB, v fftVariant, m fftMachine, n int) *fftRun {
 
 	devices := []m68kemu.Device{ram}
 	options := []m68kemu.Option{m68kemu.WithModel(m.model)}
-	var cir *fpu.CIR
+	var mapped *cir.CIR
 	switch {
 	case m.cir:
-		cir = fpu.NewCIR(fpu.New(m.fpu), fftCIRBase)
-		devices = append(devices, cir)
+		mapped = cir.New(fpu.New(m.fpu), fftCIRBase)
+		devices = append(devices, mapped)
 	case m.coprocessor:
 		options = append(options, m68kemu.WithCoprocessor(1, fpu.New(m.fpu).Coprocessor()))
 	}
@@ -467,8 +468,8 @@ func newFFTRun(tb testing.TB, v fftVariant, m fftMachine, n int) *fftRun {
 	if err != nil {
 		tb.Fatal(err)
 	}
-	if cir != nil {
-		cir.Clock = cpu.Cycles // the FPU runs at the CPU's clock
+	if mapped != nil {
+		mapped.Clock = cpu.Cycles // the FPU runs at the CPU's clock
 	}
 	return &fftRun{cpu: cpu, ram: ram, v: v, n: n, input: input, inputImg: img}
 }

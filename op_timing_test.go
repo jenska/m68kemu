@@ -9,7 +9,6 @@ import (
 // execution times).
 type timingCase struct {
 	asm   string
-	code  []byte // hand-encoded instruction, for forms m68kasm rejects
 	want  uint64
 	setup func(*CPU, *RAM)
 }
@@ -143,8 +142,8 @@ var timingReference = []timingCase{
 	{asm: "SEQ (A0)", want: 12},
 	{asm: "NBCD D1", want: 6},
 	{asm: "NBCD -(A0)", want: 14},
-	{code: []byte{0x48, 0x10}, asm: "NBCD (A0)", want: 12},
-	{code: []byte{0x48, 0x39, 0x00, 0x00, 0x32, 0x00}, asm: "NBCD $3200.L", want: 20},
+	{asm: "NBCD (A0)", want: 12},
+	{asm: "NBCD $3200.L", want: 20},
 
 	// Shift/rotate (table 8-7)
 	{asm: "LSL.W #1,D1", want: 8},
@@ -268,11 +267,7 @@ func runTimingCase(t *testing.T, tc timingCase) uint64 {
 	if tc.setup != nil {
 		tc.setup(cpu, ram)
 	}
-	code := tc.code
-	if code == nil {
-		code = assemble(t, tc.asm)
-	}
-	for i, b := range code {
+	for i, b := range assemble(t, tc.asm) {
 		_ = ram.Write(Byte, cpu.regs.PC+uint32(i), uint32(b))
 	}
 	start := cpu.Cycles()

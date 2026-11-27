@@ -1,9 +1,10 @@
-package fpu
+package cir
 
 import (
 	"encoding/binary"
 
 	"github.com/jenska/m68kemu"
+	"github.com/jenska/m68kemu/fpu"
 )
 
 // CIR offsets of the coprocessor interface registers.
@@ -59,7 +60,7 @@ const (
 // and moves operands through the operand CIR. Without a Clock every command
 // finishes at once, so the response is never busy.
 type CIR struct {
-	FPU  *FPU
+	FPU  *fpu.FPU
 	Base uint32
 	// Clock, if set, returns the elapsed FPU clock cycles, for example the
 	// Cycles method of the CPU when both run at the same clock. A command
@@ -74,7 +75,7 @@ type CIR struct {
 
 	response uint16
 	phase    int
-	op       Operation
+	op       fpu.Operation
 	dynamic  uint32
 	data     []byte // operand bytes received or still to send
 	// in backs data while operand bytes come in, so they need no
@@ -89,8 +90,8 @@ type CIR struct {
 	instruction    uint32
 }
 
-// NewCIR returns the coprocessor interface of f at base.
-func NewCIR(f *FPU, base uint32) *CIR {
+// New returns the coprocessor interface of f at base.
+func New(f *fpu.FPU, base uint32) *CIR {
 	c := &CIR{FPU: f, Base: base & 0xffffff}
 	c.idle()
 	return c
@@ -126,7 +127,7 @@ func (c *CIR) busy() bool {
 
 // occupy makes the FPU busy for the time op takes, after the commands
 // before it.
-func (c *CIR) occupy(op Operation) {
+func (c *CIR) occupy(op fpu.Operation) {
 	if c.Clock == nil {
 		return
 	}
@@ -221,7 +222,7 @@ func (c *CIR) command(cmd uint16) {
 		c.exception(uint16(vector))
 		return
 	}
-	op, err := Decode(cmd)
+	op, err := fpu.Decode(cmd)
 	if err != nil {
 		c.exception(fLineVector)
 		return

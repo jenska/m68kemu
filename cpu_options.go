@@ -1,6 +1,6 @@
 package m68kemu
 
-import "github.com/jenska/m68kemu/internal/fpcore"
+import "github.com/jenska/m68kemu/fpu"
 
 // This file collects APIs that exist to make embedding the core in a full
 // machine emulator (external interrupt controller, construction options,
@@ -38,6 +38,7 @@ type cpuConfig struct {
 	coprocessors  []attachedCoprocessor
 	mc68851       bool
 	noFPU         bool
+	reducedFPU    bool
 }
 
 // WithDeferredReset skips the implicit Reset performed by NewCPU. The caller
@@ -99,7 +100,17 @@ func WithoutFPU() Option {
 	return func(c *cpuConfig) { c.noFPU = true }
 }
 
+// WithReducedFPU makes the FPU of an MC68040 leave to software what the real
+// chip leaves to the M68040FPSP: the unimplemented instructions take the
+// unimplemented floating-point instruction exception (vector 11, format $2
+// frame) and unsupported data types the unsupported data type exception
+// (vector 55, format $0 or $3), and FSAVE then saves the state frames the
+// FPSP reads. Without it the FPU executes the whole MC68881 instruction set.
+func WithReducedFPU() Option {
+	return func(c *cpuConfig) { c.reducedFPU = true }
+}
+
 // FPU returns the on-chip FPU of an MC68040, or nil for a CPU without one.
 // It is the same type as fpu.FPU, so package fpu's documentation and
 // constants apply.
-func (cpu *CPU) FPU() *fpcore.FPU { return cpu.fpu }
+func (cpu *CPU) FPU() *fpu.FPU { return cpu.fpu }
