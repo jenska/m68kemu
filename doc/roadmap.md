@@ -1,6 +1,6 @@
 # Roadmap: MC68010 to MC68040
 
-m68kemu emulates the MC68000, MC68010, MC68020 and MC68030 and the MC68881/MC68882 FPU today. The aim is to grow it into an emulator for the whole family, up to the MC68040, including the paged memory management unit (PMMU) and floating-point unit (FPU).
+m68kemu emulates the whole family from the MC68000 to the MC68040: the MC68000, MC68010, MC68020, MC68030 and MC68040, the MC68030 and MC68040 MMUs and the MC68851 PMMU, and the MC68881/MC68882 FPU and the MC68040's on-chip FPU. The phases below are all done except the MC68040's format $4 frame; this document records how the emulator got there.
 
 ## Repository Layout
 
@@ -15,9 +15,10 @@ The coprocessors get their own packages inside the module:
 
 ```text
 
-m68kemu/        core: CPU, bus, EA, scheduler, integer instruction set of all models
-m68kemu/fpu/    MC68881/MC68882 and the reduced 68040 FPU, built on github.com/jenska/float
-m68kemu/mmu/    MC68851, 68030, 68040 PMMUs
+m68kemu/          core: CPU, bus, EA, scheduler, integer instruction set of all models
+m68kemu/fpu/      MC68881/MC68882 and the MC68040 FPU (with its reduced mode), built on github.com/jenska/float
+m68kemu/fpu/cir/  the memory-mapped coprocessor interface for 68000 machines
+m68kemu/mmu/      MC68851, 68030, 68040 PMMUs
 ```
 
 The core talks to them through small interfaces:
@@ -109,7 +110,7 @@ MC68881/MC68882 times, with the FPU running concurrently with the CPU.
 * table walk, address translation cache (ATC), bus errors from the MMU with
   restartable frames
 * MC68851 as an external coprocessor variant for the 68020
-* MC68040 MMU afterwards; it works differently (fixed page sizes,
+* MC68040 MMU (done in phase 6); it works differently (fixed page sizes,
   separate instruction and data ATCs, `PTEST`/`PFLUSH` variants)
 
 ### 6. MC68040 (done; see [mc68040.md](mc68040.md))

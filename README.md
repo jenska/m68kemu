@@ -6,8 +6,9 @@ This project provides a Motorola 68000-family CPU emulator for retro-computing p
 
 ## Features
 
-* The MC68000, MC68010, MC68020 and MC68030 (integer units), selected per CPU with `WithModel`.
-* The MC68881/MC68882 FPU, memory-mapped on a 68000 or attached as the coprocessor of a 68020/030, with typical execution times.
+* The MC68000, MC68010, MC68020, MC68030 and MC68040, selected per CPU with `WithModel`.
+* The MC68030 and MC68040 MMUs, and the MC68851 PMMU on an MC68020.
+* The MC68881/MC68882 FPU, memory-mapped on a 68000 or attached as the coprocessor of a 68020/030, with typical execution times, and the MC68040's on-chip FPU.
 * Timing-aware execution with per-instruction cycle accounting.
 * Supervisor and user modes.
 * Interrupt handling and exception processing.
@@ -32,7 +33,7 @@ Still missing for a complete Atari ST:
 
 * Prefetch-sensitive behavior and any remaining compatibility gaps found by larger TOS / software workloads.
 
-The MC68010, MC68020 and MC68030 are supported (see [CPU Models](#cpu-models)), and so is the MC68881/MC68882 FPU, memory-mapped on a 68000 or as the coprocessor of a 68020/030 (see [FPU](#fpu-mc68881mc68882)). The 68030 MMU (next, phase 5) and the MC68040 is planned. See [doc/roadmap.md](doc/roadmap.md).
+The MC68010, MC68020, MC68030 and MC68040 are supported (see [CPU Models](#cpu-models)), with the MC68030 and MC68040 MMUs (see [MMU](#mmu-mc68030) and [MC68040](#mc68040)). So is the MC68881/MC68882 FPU, memory-mapped on a 68000 or as the coprocessor of a 68020/030, and the MC68040's on-chip FPU (see [FPU](#fpu-mc68881mc68882)). See [doc/roadmap.md](doc/roadmap.md).
 
 ## Getting Started
 

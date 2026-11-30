@@ -1,11 +1,12 @@
 // Package mmu emulates the paged memory management units of the 68000
-// family: MC68030 is the on-chip MMU of the MC68030, MC68851 the external
-// PMMU of the MC68020.
+// family: MC68030 is the on-chip MMU of the MC68030, MC68040 the on-chip MMU
+// of the MC68040, and MC68851 the external PMMU of the MC68020.
 //
 // The CPU of package m68kemu creates and drives the MMU of its model: it
 // translates every access through Translate and executes the MMU
-// instructions (PMOVE, PFLUSH, PLOAD, PTEST and, on the MC68851, the others)
-// with the other methods. A program inspects the MMU through CPU.MMU. An MMU
+// instructions (PMOVE, PFLUSH, PLOAD, PTEST and, on the MC68851, the others;
+// on the MC68040, PFLUSH, PTEST and MOVEC of its MMU registers) with the
+// other methods. A program inspects the MMU through CPU.MMU. An MMU
 // must not be used from several goroutines at once.
 package mmu
 

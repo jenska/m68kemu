@@ -24,7 +24,8 @@ import (
 //   - SFP004: double precision on a 68000 driving a memory-mapped MC68881
 //     through its coprocessor interface registers, as on the Atari Mega ST.
 //   - FPU: double precision with native F-line instructions on a 68020 or
-//     68030 with an MC68881/MC68882 coprocessor.
+//     68030 with an MC68881/MC68882 coprocessor, or on the MC68040's on-chip
+//     FPU.
 //
 // Every program shares the same skeleton: a Gold-Rader bit reversal followed
 // by log2(N) butterfly stages over a precomputed twiddle table. Only the
@@ -55,7 +56,8 @@ type fftMachine struct {
 	model m68kemu.Model
 	fpu   fpu.Model
 	// coprocessor attaches the FPU through the 68020 coprocessor interface,
-	// cir maps it at $FFFA40 for a 68000 or 68010. Neither: no FPU.
+	// cir maps it at $FFFA40 for a 68000 or 68010. Neither: no FPU, except
+	// on an MC68040, which has its FPU on chip.
 	coprocessor, cir bool
 }
 
@@ -321,12 +323,13 @@ func getDouble(buf []byte, _ int) complex128 {
 }
 
 var (
-	fftWithoutFPU = []fftMachine{{model: m68kemu.M68000}, {model: m68kemu.M68010}, {model: m68kemu.M68020}, {model: m68kemu.M68030}}
-	fft020        = []fftMachine{{model: m68kemu.M68020}, {model: m68kemu.M68030}}
+	fftWithoutFPU = []fftMachine{{model: m68kemu.M68000}, {model: m68kemu.M68010}, {model: m68kemu.M68020}, {model: m68kemu.M68030}, {model: m68kemu.M68040}}
+	fft020        = []fftMachine{{model: m68kemu.M68020}, {model: m68kemu.M68030}, {model: m68kemu.M68040}}
 	fftSFP004     = []fftMachine{{model: m68kemu.M68000, fpu: fpu.MC68881, cir: true}, {model: m68kemu.M68010, fpu: fpu.MC68881, cir: true}}
 	fftNativeFPU  = []fftMachine{
 		{model: m68kemu.M68020, fpu: fpu.MC68881, coprocessor: true},
 		{model: m68kemu.M68030, fpu: fpu.MC68882, coprocessor: true},
+		{model: m68kemu.M68040}, // the on-chip FPU
 	}
 )
 
