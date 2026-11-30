@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-11-30
+
+### Changed
+
+- `BenchmarkFFT` also runs on the MC68040: the Q15 and Q31 variants and the
+  native FPU variant on its on-chip FPU
+- The README, `doc/roadmap.md` and the `mmu` package documentation describe
+  the MC68040, its MMU and its FPU as supported instead of planned
+
 ## [1.9.0] - 2026-11-27
 
 ### Added
