@@ -53,6 +53,7 @@ func branch(cpu *CPU) error {
 			}
 		}
 		cpu.regs.PC = uint32(int32(basePC) + displacement)
+		cpu.flowChanged = true
 	}
 	return nil
 }
@@ -77,6 +78,7 @@ func dbcc(cpu *CPU) error {
 
 	if counter != 0xffff {
 		cpu.regs.PC = uint32(int32(basePC) + int32(int16(displacement)))
+		cpu.flowChanged = true
 	} else {
 		cpu.addCycles(4) // counter expired: 14
 	}
@@ -169,6 +171,7 @@ func jmp(cpu *CPU) error {
 	}
 
 	cpu.regs.PC = target.computedAddress()
+	cpu.flowChanged = true
 	return nil
 }
 
@@ -309,6 +312,7 @@ func jsr(cpu *CPU) error {
 	}
 
 	cpu.regs.PC = target.computedAddress()
+	cpu.flowChanged = true
 	return nil
 }
 
@@ -318,6 +322,7 @@ func rts(cpu *CPU) error {
 		return err
 	}
 	cpu.regs.PC = addr
+	cpu.flowChanged = true
 	return nil
 }
 

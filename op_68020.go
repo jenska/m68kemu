@@ -149,6 +149,7 @@ func branchLong(cpu *CPU) error {
 		}
 	}
 	cpu.regs.PC = basePC + displacement
+	cpu.flowChanged = true
 	return nil
 }
 
@@ -725,6 +726,7 @@ func callm(cpu *CPU) error {
 	*reg = dataArea
 	cpu.regs.A[7] = sp // overrides the data area pointer if the entry word names A7
 	cpu.regs.PC = entry + 2
+	cpu.flowChanged = true
 	return nil
 }
 
@@ -760,6 +762,7 @@ func rtm(cpu *CPU) error {
 	cpu.regs.A[7] = sp + moduleFrameSize + argCount&0xff // overrides Rn if it is A7
 	replaceStatusFlags(cpu, statusMaskNZVCX, uint16(ccr))
 	cpu.regs.PC = pc
+	cpu.flowChanged = true
 	return nil
 }
 

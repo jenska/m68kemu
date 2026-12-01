@@ -229,6 +229,7 @@ func (cpu *CPU) cpConditional(cp conditionTester) error {
 		cpu.regs.D[reg] = cpu.regs.D[reg]&^0xffff | uint32(counter)
 		if counter != 0xffff {
 			cpu.regs.PC = uint32(int32(basePC) + int32(int16(displacement)))
+			cpu.flowChanged = true
 		}
 		return nil
 	case mode == 7 && reg >= 2 && reg <= 4: // cpTRAPcc
@@ -276,6 +277,7 @@ func (cpu *CPU) cpBranch(cp conditionTester, long bool) error {
 	}
 	if ok {
 		cpu.regs.PC = basePC + displacement
+		cpu.flowChanged = true
 	}
 	return nil
 }

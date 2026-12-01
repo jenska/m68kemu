@@ -44,6 +44,16 @@ func (m Model) addressMask() uint32 {
 	return 0xffffff
 }
 
+// srMask returns the SR bits model m implements: T1, S, the interrupt mask
+// and the CCR, and from the MC68020 on also T0 and M. The others read as
+// zero.
+func (m Model) srMask() uint16 {
+	if m >= M68020 {
+		return 0xf71f
+	}
+	return 0xa71f
+}
+
 // implemented reports whether NewCPU accepts model m.
 func (m Model) implemented() bool {
 	return m >= M68000 && m <= M68040

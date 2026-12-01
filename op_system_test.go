@@ -406,7 +406,7 @@ func TestRtrRestoresPcAndCcr(t *testing.T) {
 	if cpu.regs.PC != returnPC {
 		t.Fatalf("RTR should restore PC, got %08x want %08x", cpu.regs.PC, returnPC)
 	}
-	expectedSR := uint16(0x2733)
+	expectedSR := uint16(0x2713) // the CCR has five bits: $33 restores $13
 	if cpu.regs.SR != expectedSR {
 		t.Fatalf("RTR should restore CCR and preserve upper SR bits, got %04x want %04x", cpu.regs.SR, expectedSR)
 	}
@@ -496,7 +496,7 @@ func TestLogicalImmediateCcrAndSr(t *testing.T) {
 		}
 	}
 
-	expected := uint16(0x002d)
+	expected := uint16(0x000d) // $2d, of which the five CCR bits stay
 	if cpu.regs.SR != expected {
 		t.Fatalf("unexpected CCR value: got %04x want %04x", cpu.regs.SR, expected)
 	}

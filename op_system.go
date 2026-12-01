@@ -93,6 +93,7 @@ func stop(cpu *CPU) error {
 		return err
 	}
 	cpu.setSR(uint16(newSR))
+	cpu.flowChanged = true
 	cpu.stopped = true
 	return nil
 }
@@ -145,6 +146,7 @@ func logicalSrOp(cpu *CPU, op func(uint16, uint16) uint16) error {
 		return err
 	}
 	cpu.setSR(op(cpu.regs.SR, uint16(imm)))
+	cpu.flowChanged = true
 	return nil
 }
 
@@ -208,6 +210,7 @@ func moveToSr(cpu *CPU) error {
 		return err
 	}
 	cpu.setSR(uint16(value))
+	cpu.flowChanged = true
 	return nil
 }
 
@@ -228,6 +231,7 @@ func rte(cpu *CPU) error {
 	}
 	cpu.setSR(uint16(newSR))
 	cpu.regs.PC = pc
+	cpu.flowChanged = true
 	return nil
 }
 
@@ -243,6 +247,7 @@ func rtr(cpu *CPU) error {
 	preserved := cpu.regs.SR & 0xff00
 	cpu.setSR(preserved | uint16(ccr&0xff))
 	cpu.regs.PC = pc
+	cpu.flowChanged = true
 	return nil
 }
 

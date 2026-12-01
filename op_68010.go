@@ -126,6 +126,7 @@ func rtd(cpu *CPU) error {
 	}
 	cpu.regs.A[7] += uint32(int32(int16(disp)))
 	cpu.regs.PC = addr
+	cpu.flowChanged = true
 	return nil
 }
 

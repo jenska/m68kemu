@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
 
 ## [Unreleased]
 
+### Added
+
+- Trace mode: with T1 set in the SR, the CPU takes the trace exception
+  (vector 9) after every instruction, and on the MC68020 and later T0 traces
+  instructions that change the program flow or write the SR. The frame is
+  the short frame on the MC68000, format $0 on the MC68010 and format $2
+  with the traced instruction's address from the MC68020 on. An instruction
+  that takes an exception (TRAP, CHK, divide by zero) is traced after its
+  handler is entered; illegal and privileged instructions and bus and
+  address errors are not traced. A traced STOP resumes. Code that runs
+  without a trace bit set keeps its speed
+
+### Fixed
+
+- The SR keeps only the bits the model implements ($A71F on the MC68000
+  and MC68010, $F71F from the MC68020 on); the others read as zero, so for
+  example ANDI/ORI/EORI to CCR and RTR no longer store bits 5-7 of the CCR
+
 ## [1.9.1] - 2026-11-30
 
 ### Changed

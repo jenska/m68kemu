@@ -168,10 +168,11 @@ func (cpu *CPU) raiseBusFault(vector uint32) error {
 
 	originalSR := cpu.regs.SR
 	cpu.inException = true
+	cpu.traceSuppressed = true
 	defer func() {
 		cpu.inException = false
 	}()
-	cpu.setSR(originalSR | srSupervisor)
+	cpu.setSR((originalSR | srSupervisor) &^ srTrace)
 
 	frame := ExceptionStackFrame{
 		SR:           originalSR,
@@ -293,6 +294,7 @@ func (cpu *CPU) popFrame() (bool, error) {
 	}
 	cpu.regs.A[7] = sp + size
 	cpu.setSR(uint16(sr))
+	cpu.flowChanged = true
 	if format>>12 == 1 {
 		return true, nil
 	}

@@ -16,6 +16,7 @@ const (
 	XIllegal             = 4
 	XDivByZero           = 5
 	XPrivViolation       = 8
+	XTrace               = 9
 	XLineA               = 10
 	XLineF               = 11
 	XFormatError         = 14 // MC68010 and later: RTE found an unknown frame format
@@ -33,6 +34,9 @@ const (
 	srInterruptMask = 0x0700
 	srSupervisor    = 0x2000
 	srMaster        = 0x1000 // MC68020 and later: MSP instead of ISP
+	srTrace1        = 0x8000 // trace every instruction
+	srTrace0        = 0x4000 // MC68020 and later: trace on change of flow
+	srTrace         = srTrace1 | srTrace0
 )
 
 const (
@@ -43,6 +47,7 @@ const (
 	exceptionCyclesDivByZero  uint32 = 38
 	exceptionCyclesCHK        uint32 = 40
 	exceptionCyclesBusAddress uint32 = 50
+	exceptionCyclesTrace      uint32 = 34
 )
 
 const (
@@ -364,6 +369,9 @@ type (
 		// addrMask selects the address bits the CPU drives: 24 on the
 		// MC68000 and MC68010, 32 from the MC68020 on.
 		addrMask uint32
+		// srMask holds the SR bits the model implements; the others read
+		// as zero.
+		srMask uint16
 		// cycleRounding is the multiple each instruction's cycles are rounded
 		// up to (see WithCycleRounding); 0 or 1 disables it.
 		cycleRounding          uint32
@@ -381,7 +389,10 @@ type (
 		// debugActive is set whenever any per-instruction debug hook is live
 		// (breakpoints, pre-trace, or instruction/bus tracing), so
 		// executeNext can skip all of that bookkeeping on the common path.
-		debugActive   bool
+		debugActive bool
+		// tracing is set while T1 or T0 is set in the SR, so the trace
+		// exception is checked in executeNextDebug.
+		tracing       bool
 		trap          TraceCallback
 		preTrap       PreTraceCallback
 		exceptionTrap ExceptionCallback
@@ -395,6 +406,13 @@ type (
 		irqSource  IRQSource
 
 		stopped bool
+		// flowChanged and traceSuppressed are set while an instruction that
+		// started with a trace bit set runs: flowChanged when it changes the
+		// program flow or writes the SR (for T0), traceSuppressed when it
+		// takes an exception that ends it without a trace (an illegal or
+		// privileged instruction, a bus or address error).
+		flowChanged     bool
+		traceSuppressed bool
 		// stepDirty is set once the current step records any of the
 		// step-local state below, which resetStepDebugState clears.
 		stepDirty bool
@@ -700,6 +718,8 @@ func (cpu *CPU) Registers() Registers {
 // hold the others. Registers a model does not have are ignored by it.
 func (cpu *CPU) SetRegisters(regs Registers) {
 	cpu.regs = regs
+	cpu.regs.SR &= cpu.srMask
+	cpu.refreshTracing()
 	cpu.refreshTranslation()
 }
 
@@ -729,13 +749,28 @@ func (cpu *CPU) refreshDebugModes() {
 	cpu.refreshRunModes()
 }
 
+// hooksActive reports whether a debug hook needs executeNextDebug.
+func (cpu *CPU) hooksActive() bool {
+	return cpu.breakpoints != nil || cpu.preTrap != nil ||
+		cpu.traceInstructions || cpu.traceBus
+}
+
+// refreshTracing updates tracing, and with it debugActive, after the trace
+// bits in the SR may have changed, so the SR's trace bits decide between
+// executeNext's fast path and executeNextDebug.
+func (cpu *CPU) refreshTracing() {
+	if t := cpu.regs.SR&srTrace != 0; t != cpu.tracing {
+		cpu.tracing = t
+		cpu.debugActive = cpu.hooksActive() || t
+	}
+}
+
 // refreshRunModes rebuilds the cached execution fast paths (instruction-fetch
 // shortcut and the debug-hook flag). It must be called whenever breakpoints
 // or tracing state change; the bus clears the code cache itself when its
 // memory map changes.
 func (cpu *CPU) refreshRunModes() {
-	cpu.debugActive = cpu.breakpoints != nil || cpu.preTrap != nil ||
-		cpu.traceInstructions || cpu.traceBus
+	cpu.debugActive = cpu.hooksActive() || cpu.tracing
 
 	cpu.fastFetch = cpu.breakpoints == nil && !cpu.traceInstructions && !cpu.traceBus
 	cpu.code = fastPage{}
@@ -1005,7 +1040,12 @@ func (cpu *CPU) raiseExceptionFrame(vector uint32, newSR uint16, stackedPC, exce
 
 	vectorOffset := vector << 2
 	originalSR := cpu.regs.SR
+	newSR &^= srTrace
 	opcodeAddress := cpu.currentOpcodeAddress(exceptionPC)
+	switch vector {
+	case XIllegal, XPrivViolation, XLineA, XLineF, XFormatError:
+		cpu.traceSuppressed = true // the instruction did not run
+	}
 	if frameFormat < 0 {
 		frameFormat, address = 0, opcodeAddress
 		if cpu.model >= M68020 && usesFormat2(vector) {
@@ -1052,6 +1092,7 @@ func (cpu *CPU) raiseExceptionFrame(vector uint32, newSR uint16, stackedPC, exce
 	}
 
 	cpu.regs.PC = handler
+	cpu.flowChanged = true
 	frame := ExceptionStackFrame{
 		Format:       format,
 		StackPointer: cpu.regs.A[7],
@@ -1097,10 +1138,11 @@ func (cpu *CPU) raiseGroup0Exception(vector uint32) error {
 	originalSR := cpu.regs.SR
 	opcodeAddress := cpu.currentOpcodeAddress(cpu.fault.pc)
 	cpu.inException = true
+	cpu.traceSuppressed = true
 	defer func() {
 		cpu.inException = false
 	}()
-	cpu.setSR(originalSR | srSupervisor)
+	cpu.setSR((originalSR | srSupervisor) &^ srTrace)
 
 	sp := cpu.regs.A[7] - group0ExceptionFrameSize
 	cpu.regs.A[7] = sp
@@ -1156,6 +1198,8 @@ func (cpu *CPU) raiseGroup0Exception(vector uint32) error {
 
 // setSR keeps USP/SSP in sync when the supervisor bit changes.
 func (cpu *CPU) setSR(value uint16) {
+	value &= cpu.srMask
+	defer cpu.refreshTracing()
 	if cpu.model >= M68020 {
 		cpu.setSR020(value)
 		return
@@ -1321,9 +1365,39 @@ func (cpu *CPU) handleFaultError(err error, currentInstruction bool) error {
 	return cpu.raiseGroup0Exception(vector)
 }
 
+// beginTrace returns the SR an instruction starts with, whose trace bits
+// decide whether it ends in a trace exception, and clears the flags that
+// traceException reads when one of them is set.
+func (cpu *CPU) beginTrace() uint16 {
+	sr := cpu.regs.SR
+	if sr&srTrace != 0 {
+		cpu.flowChanged, cpu.traceSuppressed = false, false
+	}
+	return sr
+}
+
+// traceException takes the trace exception (vector 9) after an instruction
+// that started with sr, which has a trace bit set. T1 traces every
+// instruction, T0 (MC68020 and later) those that changed the program flow
+// or wrote the SR; T1 and T0 together trace like T1. An instruction that
+// took an exception still runs to its handler first, so the trace frame
+// holds the handler's address and the handler's SR, as on the real CPU. An
+// instruction that did not run (illegal, unimplemented or privileged) or
+// that ended in a bus or address error is not traced. The trace exception
+// also ends a STOP.
+func (cpu *CPU) traceException(sr uint16) error {
+	if cpu.traceSuppressed || sr&srTrace1 == 0 && !cpu.flowChanged {
+		return nil
+	}
+	cpu.stopped = false
+	cpu.addCycles(exceptionCyclesTrace)
+	return cpu.raiseExceptionWithPC(XTrace, cpu.regs.SR|srSupervisor, cpu.regs.PC, cpu.regs.PC)
+}
+
 // executeNext runs one whole instruction boundary: fetch, execute, and the
-// post-instruction interrupt check. Debug bookkeeping (breakpoints, tracing) is
-// handled by executeNextDebug, taken only while a debug hook is live.
+// post-instruction interrupt check. Debug bookkeeping (breakpoints, tracing)
+// and the trace exception are handled by executeNextDebug, taken only while a
+// debug hook is live or a trace bit is set in the SR.
 func (cpu *CPU) executeNext() error {
 	if cpu.debugActive {
 		return cpu.executeNextDebug()
@@ -1345,8 +1419,9 @@ func (cpu *CPU) executeNext() error {
 }
 
 // executeNextDebug is executeNext with the full pre/post instruction debug
-// pipeline: execute breakpoints, register/cycle snapshots, pre-trace, and the
-// final trace dispatch.
+// pipeline: execute breakpoints, register/cycle snapshots, pre-trace, the
+// final trace dispatch, and the trace exception while a trace bit is set in
+// the SR.
 func (cpu *CPU) executeNextDebug() error {
 	if cpu.breakpoints != nil {
 		if err := cpu.checkExecuteBreakpoint(cpu.regs.PC); err != nil {
@@ -1365,6 +1440,7 @@ func (cpu *CPU) executeNextDebug() error {
 	}
 	cpu.beginRestartableContext(pc)
 
+	sr := cpu.beginTrace()
 	opcode, err := cpu.fetchOpcode()
 	if err != nil {
 		cpu.endInstructionContext()
@@ -1374,6 +1450,9 @@ func (cpu *CPU) executeNextDebug() error {
 		cpu.sendPreTrace(pc, opcode, beforeRegs)
 	}
 	err = cpu.dispatchInstruction(opcode, cpu.consumeOpcodePC())
+	if err == nil && sr&srTrace != 0 {
+		err = cpu.traceException(sr)
+	}
 	if err == nil {
 		err = cpu.checkInterrupts()
 	}
@@ -1607,6 +1686,7 @@ func (cpu *CPU) fetchOpcode() (uint16, error) {
 
 func (cpu *CPU) Reset() error {
 	cpu.regs = Registers{SR: 0x2700}
+	cpu.refreshTracing()
 	if cpu.mmu != nil {
 		cpu.mmu.Reset()
 	}
@@ -1682,7 +1762,7 @@ func newCPU(bus *Bus, cfg cpuConfig) (*CPU, error) {
 		return nil, ErrBusInUse
 	}
 	bus.setAddressMask(cfg.model.addressMask())
-	c := CPU{bus: bus, ops: opcodesFor(cfg.model), model: cfg.model, addrMask: cfg.model.addressMask(), interrupts: newInterruptController(), cycleRounding: cfg.cycleRounding, nextEvent: noEvent}
+	c := CPU{bus: bus, ops: opcodesFor(cfg.model), model: cfg.model, addrMask: cfg.model.addressMask(), srMask: cfg.model.srMask(), interrupts: newInterruptController(), cycleRounding: cfg.cycleRounding, nextEvent: noEvent}
 	c.operands.init(cfg.model)
 	for _, a := range cfg.coprocessors {
 		c.coprocessors[a.id&7] = a.c
