@@ -212,6 +212,7 @@ type (
 		HasException  bool
 		LastInterrupt InterruptInfo
 		HasInterrupt  bool
+		Halted        bool
 	}
 
 	AddressRange struct {
@@ -406,6 +407,8 @@ type (
 		irqSource  IRQSource
 
 		stopped bool
+		// halted is set after a double bus fault; only Reset clears it.
+		halted bool
 		// flowChanged and traceSuppressed are set while an instruction that
 		// started with a trace bit set runs: flowChanged when it changes the
 		// program flow or writes the SR (for T0), traceSuppressed when it
@@ -486,6 +489,7 @@ const (
 	RunStopPredicate
 	RunStopException
 	RunStopIllegalOpcode
+	RunStopHalted // the CPU is halted (see ErrHalted)
 )
 
 const (
@@ -740,7 +744,14 @@ func (cpu *CPU) DebugState() DebugState {
 		HasException:  cpu.lastExceptionValid,
 		LastInterrupt: cpu.lastInterrupt,
 		HasInterrupt:  cpu.lastInterruptValid,
+		Halted:        cpu.halted,
 	}
+}
+
+// Halted reports whether the CPU is halted after a double bus fault (see
+// ErrHalted). Only Reset ends the halt.
+func (cpu *CPU) Halted() bool {
+	return cpu.halted
 }
 
 func (cpu *CPU) refreshDebugModes() {
@@ -986,7 +997,7 @@ func (cpu *CPU) dispatchInstruction(opcode uint16, instructionPC uint32) error {
 
 	handler := cpu.ops.handlers[opcode]
 	if handler == nil {
-		return cpu.opcodeException(exceptionVectorForOpcode(opcode), instructionPC)
+		return cpu.handleFaultError(cpu.opcodeException(exceptionVectorForOpcode(opcode), instructionPC), true)
 	}
 
 	if err := handler(cpu); err != nil {
@@ -1271,7 +1282,14 @@ func (cpu *CPU) readVector(offset uint32) (uint32, error) {
 	return address, nil
 }
 
+// interrupt takes an interrupt. A bus or address error while it stacks the
+// frame or reads the vector halts the CPU (see ErrHalted): the bus or
+// address error frame would go to the same stack.
 func (cpu *CPU) interrupt(level uint8, vector uint32, autoVector bool) error {
+	return cpu.haltOnFault(cpu.takeInterrupt(level, vector, autoVector))
+}
+
+func (cpu *CPU) takeInterrupt(level uint8, vector uint32, autoVector bool) error {
 	originalPC := cpu.regs.PC
 	originalSR := cpu.regs.SR
 	newSR := (cpu.regs.SR & ^uint16(srInterruptMask)) | srSupervisor | (uint16(level) << 8)
@@ -1344,6 +1362,28 @@ func (cpu *CPU) serviceInterrupt() error {
 // decoding an operand.
 var errExceptionTaken = errors.New("m68kemu: exception taken")
 
+// ErrHalted reports a halted CPU. The CPU halts on a double bus fault: a bus
+// or address error while it processes a bus error, an address error, an
+// interrupt, a trace exception or a reset, so that it cannot stack the
+// frame or read the vector. The error that halts it wraps the fault, a
+// BusError or an AddressError. A halted CPU executes nothing and takes no
+// interrupts until Reset: Step returns ErrHalted, RunCycles lets the cycles
+// pass (scheduler events still run, as the machine's clock does) and
+// RunUntil stops with RunStopHalted.
+var ErrHalted = errors.New("m68kemu: CPU halted by a double bus fault")
+
+// haltOnFault halts the CPU if err is a bus or address error raised while it
+// processed an exception, and returns any other error unchanged.
+func (cpu *CPU) haltOnFault(err error) error {
+	switch err.(type) {
+	case BusError, AddressError:
+		cpu.halted = true
+		cpu.stopped = false
+		return fmt.Errorf("%w: %w", ErrHalted, err)
+	}
+	return err
+}
+
 func (cpu *CPU) handleFaultError(err error, currentInstruction bool) error {
 	var vector uint32
 	switch err.(type) {
@@ -1362,7 +1402,10 @@ func (cpu *CPU) handleFaultError(err error, currentInstruction bool) error {
 	} else {
 		cpu.addCycles(exceptionCyclesBusAddress)
 	}
-	return cpu.raiseGroup0Exception(vector)
+	if err := cpu.raiseGroup0Exception(vector); err != nil {
+		return cpu.haltOnFault(err)
+	}
+	return nil
 }
 
 // beginTrace returns the SR an instruction starts with, whose trace bits
@@ -1391,7 +1434,7 @@ func (cpu *CPU) traceException(sr uint16) error {
 	}
 	cpu.stopped = false
 	cpu.addCycles(exceptionCyclesTrace)
-	return cpu.raiseExceptionWithPC(XTrace, cpu.regs.SR|srSupervisor, cpu.regs.PC, cpu.regs.PC)
+	return cpu.haltOnFault(cpu.raiseExceptionWithPC(XTrace, cpu.regs.SR|srSupervisor, cpu.regs.PC, cpu.regs.PC))
 }
 
 // executeNext runs one whole instruction boundary: fetch, execute, and the
@@ -1474,6 +1517,9 @@ func (cpu *CPU) Step() error {
 		cpu.resetStepDebugState()
 	}
 
+	if cpu.halted {
+		return ErrHalted
+	}
 	if cpu.stopped {
 		if err := cpu.checkInterrupts(); err != nil {
 			return err
@@ -1500,6 +1546,12 @@ func (cpu *CPU) RunCycles(budget uint64) error {
 		before := cpu.cycles
 
 		// Inline Step() for performance
+		if cpu.halted {
+			// Let the time pass, up to the next scheduler event, which may
+			// reset the CPU.
+			cpu.addCycles(uint32(max(min(target, cpu.nextEvent, cpu.cycles+1<<30)-cpu.cycles, 1)))
+			continue
+		}
 		if cpu.stopped {
 			if err := cpu.checkInterrupts(); err != nil {
 				return err
@@ -1540,6 +1592,12 @@ func (cpu *CPU) RunUntil(options RunUntilOptions) (RunResult, error) {
 
 	startCycles := cpu.cycles
 	for {
+		if cpu.halted {
+			result.Reason = RunStopHalted
+			result.PC = cpu.regs.PC
+			result.Cycles = cpu.cycles - startCycles
+			return result, nil
+		}
 		if options.MaxInstructions > 0 && result.Instructions >= options.MaxInstructions {
 			result.Reason = RunStopInstructionLimit
 			result.PC = cpu.regs.PC
@@ -1700,15 +1758,16 @@ func (cpu *CPU) Reset() error {
 		cpu.interrupts.reset()
 	}
 	cpu.stopped = false
+	cpu.halted = false
 	ssp, err := cpu.bus.Read(Long, 0)
 	if err != nil {
-		return err
+		return cpu.haltOnFault(err)
 	}
 	cpu.regs.A[7] = ssp
 	cpu.regs.SSP = ssp
 	pc, err := cpu.bus.Read(Long, 4)
 	if err != nil {
-		return err
+		return cpu.haltOnFault(err)
 	}
 	cpu.regs.PC = pc
 	cpu.cycles = 0

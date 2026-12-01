@@ -18,9 +18,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
   handler is entered; illegal and privileged instructions and bus and
   address errors are not traced. A traced STOP resumes. Code that runs
   without a trace bit set keeps its speed
+- The halted state: a double bus fault (a bus or address error while the
+  CPU stacks the frame of a bus error, address error, interrupt or trace
+  exception, or reads its vector, or reads the reset vectors) halts the
+  CPU. The error that halts it wraps `ErrHalted` and the fault. A halted CPU
+  executes nothing and takes no interrupts until `Reset`: `Step` returns
+  `ErrHalted`, `RunCycles` lets the cycles pass with the scheduler running,
+  and `RunUntil` stops with `RunStopHalted`. `Halted()` and
+  `DebugState().Halted` report it
 
 ### Fixed
 
+- A fault while an illegal or unimplemented instruction stacks its frame
+  takes the bus or address error instead of returning it from `Step`
 - The SR keeps only the bits the model implements ($A71F on the MC68000
   and MC68010, $F71F from the MC68020 on); the others read as zero, so for
   example ANDI/ORI/EORI to CCR and RTR no longer store bits 5-7 of the CCR
