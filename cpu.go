@@ -423,6 +423,11 @@ type (
 		// prefetchAddress and prefetchWord (see prefetchedWord). An
 		// instruction that changes the program flow or writes the SR sets
 		// flowChanged, which empties the queue.
+		// loopCapable is set on the MC68010, which runs DBcc loops in loop
+		// mode (see cpu_loopmode.go). While a loop runs, the CPU steps
+		// through executeNextDebug.
+		loopCapable     bool
+		loop            loopState
 		prefetch        bool
 		prefetchValid   bool
 		prefetchAddress uint32
@@ -734,6 +739,7 @@ func (cpu *CPU) Registers() Registers {
 func (cpu *CPU) SetRegisters(regs Registers) {
 	if regs.PC != cpu.regs.PC || regs.SR != cpu.regs.SR {
 		cpu.flowChanged = true // refill the MC68000's prefetch queue
+		cpu.endLoop()
 	}
 	cpu.regs = regs
 	cpu.regs.SR &= cpu.srMask
@@ -746,6 +752,7 @@ func (cpu *CPU) SetRegisters(regs Registers) {
 func (cpu *CPU) SetPC(pc uint32) {
 	cpu.regs.PC = pc
 	cpu.flowChanged = true
+	cpu.endLoop()
 	cpu.stopped = false
 }
 
@@ -796,7 +803,7 @@ func (cpu *CPU) refreshTracing() {
 // or tracing state change; the bus clears the code cache itself when its
 // memory map changes.
 func (cpu *CPU) refreshRunModes() {
-	cpu.debugActive = cpu.hooksActive() || cpu.tracing
+	cpu.debugActive = cpu.hooksActive() || cpu.tracing || cpu.loop.active
 
 	cpu.fastFetch = cpu.breakpoints == nil && !cpu.traceInstructions && !cpu.traceBus
 	cpu.code = fastPage{}
@@ -1503,19 +1510,32 @@ func (cpu *CPU) executeNextDebug() error {
 	cpu.beginRestartableContext(pc)
 
 	sr := cpu.beginTrace()
-	opcode, err := cpu.fetchOpcode()
-	if err != nil {
-		cpu.endInstructionContext()
-		return cpu.handleFaultError(err, false)
+	var opcode uint16
+	var err error
+	looped, fromLoop := false, false
+	if cpu.loop.active {
+		opcode, looped, fromLoop = cpu.loopOpcode(pc)
+	}
+	if !fromLoop {
+		if opcode, err = cpu.fetchOpcode(); err != nil {
+			cpu.endInstructionContext()
+			return cpu.handleFaultError(err, false)
+		}
 	}
 	if cpu.preTrap != nil {
 		cpu.sendPreTrace(pc, opcode, beforeRegs)
 	}
-	err = cpu.dispatchInstruction(opcode, cpu.consumeOpcodePC())
+	if looped {
+		cpu.consumeOpcodePC()
+		err = cpu.dispatchLooped(opcode)
+	} else {
+		err = cpu.dispatchInstruction(opcode, cpu.consumeOpcodePC())
+	}
 	if err == nil && sr&srTrace != 0 {
 		err = cpu.traceException(sr)
 	}
-	if err == nil {
+	if err == nil && !(looped && cpu.loop.active) {
+		// In loop mode, interrupts wait for the DBcc.
 		err = cpu.checkInterrupts()
 	}
 	if err != nil {
@@ -1814,6 +1834,7 @@ func (cpu *CPU) Reset() error {
 	}
 	cpu.regs.PC = pc
 	cpu.flowChanged = true
+	cpu.loop = loopState{}
 	cpu.cycles = 0
 	cpu.coprocessorBusy = [8]uint64{}
 	cpu.fault = faultInfo{}
@@ -1866,7 +1887,7 @@ func newCPU(bus *Bus, cfg cpuConfig) (*CPU, error) {
 	}
 	bus.setAddressMask(cfg.model.addressMask())
 	c := CPU{bus: bus, ops: opcodesFor(cfg.model), model: cfg.model, addrMask: cfg.model.addressMask(), srMask: cfg.model.srMask(), interrupts: newInterruptController(), cycleRounding: cfg.cycleRounding, nextEvent: noEvent,
-		prefetch: cfg.model == M68000}
+		prefetch: cfg.model == M68000, loopCapable: cfg.model == M68010}
 	c.operands.init(cfg.model)
 	for _, a := range cfg.coprocessors {
 		c.coprocessors[a.id&7] = a.c

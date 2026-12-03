@@ -62,13 +62,24 @@ func dbcc(cpu *CPU) error {
 	cond := (cpu.regs.IR >> 8) & 0xf
 	basePC := cpu.regs.PC
 
-	displacement, err := cpu.popPc(Word)
-	if err != nil {
-		return err
+	var displacement uint32
+	if cpu.loop.active {
+		// Loop mode: the displacement is -4, from the prefetch queue.
+		displacement = 0xfffc
+		cpu.regs.PC += uint32(Word)
+	} else {
+		var err error
+		if displacement, err = cpu.popPc(Word); err != nil {
+			return err
+		}
 	}
 
 	if conditionTrue(cpu, cond) {
-		cpu.addCycles(2) // condition true: 12
+		if cpu.loop.active {
+			cpu.loopCycles(loopCCTrue)
+		} else {
+			cpu.addCycles(2) // condition true: 12
+		}
 		return nil
 	}
 
@@ -76,13 +87,21 @@ func dbcc(cpu *CPU) error {
 	counter := uint16(cpu.regs.D[reg]) - 1
 	cpu.regs.D[reg] = (cpu.regs.D[reg] &^ 0xffff) | uint32(counter)
 
-	if counter != 0xffff {
+	switch {
+	case counter == 0xffff && cpu.loop.active:
+		cpu.loopCycles(loopExpired)
+	case counter == 0xffff:
+		cpu.addCycles(4) // counter expired: 14
+	default:
 		cpu.regs.PC = uint32(int32(basePC) + int32(int16(displacement)))
 		cpu.flowChanged = true
-	} else {
-		cpu.addCycles(4) // counter expired: 14
+		switch {
+		case cpu.loop.active:
+			cpu.loopCycles(loopContinued)
+		case cpu.loopCapable && displacement == 0xfffc:
+			cpu.enterLoop(basePC - 4)
+		}
 	}
-
 	return nil
 }
 

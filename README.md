@@ -121,8 +121,10 @@ MOVES, RTD and MOVE CCR,<ea>, a privileged MOVE SR,<ea>, and exception stack
 frames with a format/vector word. After a bus or address error, RTE runs the
 faulted instruction again. The emulator restarts the instruction where the
 real CPU would continue it from saved internal state. The 68010 currently
-uses the MC68000 cycle counts. [doc/mc68010.md](doc/mc68010.md) has the
-details.
+uses the MC68000 cycle counts, except in loop mode: a DBcc that branches back
+by -4 to a one-word loop mode instruction runs the pair without instruction
+fetches, in the times of the MC68010 loop mode tables, and takes interrupts
+only after the DBcc. [doc/mc68010.md](doc/mc68010.md) has the details.
 
 The MC68020 and MC68030 add 32-bit addresses, the scaled-index and memory
 indirect addressing modes, the master and interrupt stack pointers, CACR and

@@ -56,6 +56,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
   write, `SetPC` or `Reset` empties the queue. The prefetches appear on the
   bus, cost wait states like any fetch, and the queue is part of the save
   state. Later models are unchanged
+- The MC68010's loop mode: a DBcc that branches back by -4 to a one-word
+  loop mode instruction runs the pair without instruction fetches, in the
+  times of the MC68010 loop mode tables (9-3 to 9-17 of the M68000 User's
+  Manual), takes interrupts only after the DBcc and keeps the looped
+  instruction even if it is overwritten. Tracing keeps the CPU out of loop
+  mode; loop mode is part of the save state
 
 ### Fixed
 

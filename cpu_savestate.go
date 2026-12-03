@@ -11,12 +11,11 @@ import (
 
 // Save states. SaveState writes everything that decides how the CPU goes on
 // from the next instruction: the registers, the cycle count, whether the CPU
-// is stopped or halted, the MC68000's prefetch queue, the interrupt requests
-// queued through RequestInterrupt, the MMU with its translation caches, every
-// coprocessor and every device on the bus that implements
-// encoding.BinaryMarshaler
-// (RAM does, and so do the FPU and its coprocessor interface in packages
-// fpu and fpu/cir), and the scheduler time.
+// is stopped or halted, the MC68000's prefetch queue and the MC68010's loop
+// mode, the interrupt requests queued through RequestInterrupt, the MMU with
+// its translation caches, every coprocessor and every device on the bus that
+// implements encoding.BinaryMarshaler (RAM does, and so do the FPU and its
+// coprocessor interface in packages fpu and fpu/cir), and the scheduler time.
 //
 // Not saved, because they are configuration or belong to the machine: the
 // model and options, ROM, devices without encoding.BinaryMarshaler, the
@@ -146,6 +145,11 @@ func (cpu *CPU) saveState() ([]byte, error) {
 	e.Bool(cpu.prefetchValid && !cpu.flowChanged)
 	e.U32(cpu.prefetchAddress)
 	e.U16(cpu.prefetchWord)
+	l := &cpu.loop
+	e.Bool(l.active)
+	e.U32(l.pc)
+	e.U16(l.opcode)
+	e.U16(l.dbcc)
 
 	ic := cpu.interrupts
 	ic.mu.Lock()
@@ -208,6 +212,13 @@ func (cpu *CPU) loadState(data []byte) error {
 	prefetchValid := d.Bool()
 	prefetchAddress := d.U32()
 	prefetchWord := d.U16()
+	loop := loopState{active: d.Bool(), pc: d.U32(), opcode: d.U16(), dbcc: d.U16()}
+	if loop.active {
+		var ok bool
+		if loop.times, ok = loopTimes(loop.opcode); !ok || !cpu.loopCapable {
+			d.Fail("loop mode with an instruction that cannot loop")
+		}
+	}
 	var requests [8][]pendingInterrupt
 	for level := 1; level < 8; level++ {
 		n := d.U32()
@@ -292,6 +303,7 @@ func (cpu *CPU) loadState(data []byte) error {
 	cpu.prefetchValid = prefetchValid && cpu.prefetch
 	cpu.prefetchAddress, cpu.prefetchWord = prefetchAddress, prefetchWord
 	cpu.flowChanged = false
+	cpu.loop = loop
 	cpu.coprocessorBusy = busy
 	cpu.code, cpu.data = fastPage{}, fastPage{}
 	cpu.refreshTracing()
