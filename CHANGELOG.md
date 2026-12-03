@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-03
+
 ### Added
 
 - Trace mode: with T1 set in the SR, the CPU takes the trace exception
