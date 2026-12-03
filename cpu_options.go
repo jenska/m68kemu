@@ -12,7 +12,8 @@ import "github.com/jenska/m68kemu/fpu"
 // RequestInterrupt.
 type IRQSource interface {
 	// PendingIRQ reports the highest interrupt level currently asserted (0 for
-	// none) and the vector to take (AutoVector to auto-vector). It is called
+	// none) and the vector to take (AutoVector to auto-vector,
+	// SpuriousInterrupt if no device answers the acknowledge). It is called
 	// once per instruction, so it must be cheap.
 	PendingIRQ() (level, vector uint8)
 	// AckIRQ is called with the level the CPU has just accepted, so the source

@@ -36,9 +36,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
   and `Write` stay without a function code. A memory device that implements
   `FunctionCodeDevice` is called for every access instead of being read
   directly
+- Spurious interrupts: a request with the vector `SpuriousInterrupt`,
+  through `RequestInterrupt` or an `IRQSource`, models an interrupt that no
+  device acknowledges. The CPU takes vector 24 (`XSpuriousInterrupt`), as
+  the real CPU does when the acknowledge cycle ends with a bus error, and
+  `InterruptInfo.Spurious` reports it
 
 ### Fixed
 
+- A vector table entry of 0 is a jump to address 0. The CPU no longer takes
+  the uninitialized interrupt vector (15) for it, which it does only when a
+  peripheral supplies vector 15 during the interrupt acknowledge
 - A fault while an illegal or unimplemented instruction stacks its frame
   takes the bus or address error instead of returning it from `Step`
 - The SR keeps only the bits the model implements ($A71F on the MC68000

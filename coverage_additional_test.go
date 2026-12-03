@@ -224,20 +224,20 @@ func TestReadVectorFallbackAndValidation(t *testing.T) {
 		t.Fatalf("out-of-range vector error = %v, want AddressError", err)
 	}
 
-	fallback := uint32(0x4567)
+	// A zero entry is a jump to address 0, not to the uninitialized
+	// interrupt vector.
 	if err := ram.Write(Long, uint32(XTrap<<2), 0); err != nil {
 		t.Fatalf("clear trap vector: %v", err)
 	}
-	if err := ram.Write(Long, uint32(XUninitializedInt<<2), fallback); err != nil {
+	if err := ram.Write(Long, uint32(XUninitializedInt<<2), 0x4567); err != nil {
 		t.Fatalf("install uninitialized vector: %v", err)
 	}
-
 	got, err := cpu.readVector(uint32(XTrap << 2))
 	if err != nil {
 		t.Fatalf("readVector failed: %v", err)
 	}
-	if got != fallback {
-		t.Fatalf("readVector fallback = %08x, want %08x", got, fallback)
+	if got != 0 {
+		t.Fatalf("readVector of a zero entry = %08x, want 0", got)
 	}
 
 	if _, err := ReadExceptionStackFrame(cpu.bus, 0x1000, ExceptionStackFrameFormat(99)); err == nil {

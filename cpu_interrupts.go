@@ -6,12 +6,20 @@ import (
 	"sync/atomic"
 )
 
-const autoVectorBase = 24
+const autoVectorBase = XSpuriousInterrupt // autovector n is vector 24+n
 
 // AutoVector is the vector value that asks the CPU to auto-vector an interrupt
 // request (using vector 24+level) instead of taking a device-supplied vector.
 // It is the zero value, so a request with no explicit vector auto-vectors.
 const AutoVector uint8 = 0
+
+// SpuriousInterrupt is the vector value of an interrupt request that no device
+// acknowledges: on the real CPU the interrupt acknowledge cycle ends with a
+// bus error, and the CPU takes the spurious interrupt exception (vector 24)
+// instead of a bus error. Pass it for a line that is asserted with nothing to
+// answer it, for example a glitch or a device that dropped its request.
+// InterruptInfo.Spurious reports such an interrupt.
+const SpuriousInterrupt uint8 = XSpuriousInterrupt
 
 type (
 	pendingInterrupt struct {

@@ -23,7 +23,8 @@ const (
 	XMMUConfiguration    = 56 // MC68030, MC68851: PMOVE loaded an invalid TC or root pointer
 	XMMUIllegalOperation = 57 // MC68851: PTEST or PLOAD while translation is disabled
 	XMMUAccessLevel      = 58 // MC68851: PVALID found a pointer more privileged than allowed
-	XUninitializedInt    = 15
+	XUninitializedInt    = 15 // a peripheral whose vector register is not yet set supplies it
+	XSpuriousInterrupt   = 24 // no device acknowledged an interrupt (see SpuriousInterrupt)
 	XTrap                = 32
 
 	srCarry         = 0x0001
@@ -169,6 +170,7 @@ type (
 		Level      uint8
 		Vector     uint32
 		AutoVector bool
+		Spurious   bool // no device acknowledged it (vector 24)
 		PC         uint32
 		NewPC      uint32
 		SR         uint16
@@ -819,8 +821,9 @@ func (cpu *CPU) Scheduler() *CycleScheduler {
 }
 
 // RequestInterrupt queues an interrupt at the given level (1-7). Pass
-// AutoVector for vector to auto-vector it (vector 24+level); any other value is
-// taken as the device-supplied vector number.
+// AutoVector for vector to auto-vector it (vector 24+level) and
+// SpuriousInterrupt for a request no device acknowledges (vector 24); any other
+// value is taken as the device-supplied vector number.
 //
 // Unlike the other CPU methods, RequestInterrupt may be called from any
 // goroutine, also while the CPU runs. The CPU takes the request at the first
@@ -1264,6 +1267,10 @@ func (cpu *CPU) stackPointer(slot *uint32) *uint32 {
 	return slot
 }
 
+// readVector reads the handler address at offset in the vector table. A zero
+// entry is taken as it is, a jump to address 0: the uninitialized interrupt
+// vector (15) is only taken for a peripheral that supplies vector 15 during
+// the interrupt acknowledge, as its vector register reads after a reset.
 func (cpu *CPU) readVector(offset uint32) (uint32, error) {
 	if offset&1 != 0 {
 		return 0, AddressError(offset)
@@ -1271,15 +1278,7 @@ func (cpu *CPU) readVector(offset uint32) (uint32, error) {
 	if offset >= 256<<2 {
 		return 0, AddressError(offset)
 	}
-
-	address, err := cpu.readSystemProgram(Long, cpu.regs.VBR+offset)
-	if err != nil {
-		return 0, err
-	}
-	if address == 0 {
-		return cpu.readSystemProgram(Long, cpu.regs.VBR+XUninitializedInt<<2)
-	}
-	return address, nil
+	return cpu.readSystemProgram(Long, cpu.regs.VBR+offset)
 }
 
 // interrupt takes an interrupt. A bus or address error while it stacks the
@@ -1316,6 +1315,7 @@ func (cpu *CPU) takeInterrupt(level uint8, vector uint32, autoVector bool) error
 		Level:      level,
 		Vector:     vector,
 		AutoVector: autoVector,
+		Spurious:   !autoVector && vector == XSpuriousInterrupt,
 		PC:         originalPC,
 		NewPC:      cpu.regs.PC,
 		SR:         originalSR,

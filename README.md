@@ -11,7 +11,7 @@ This project provides a Motorola 68000-family CPU emulator for retro-computing p
 * The MC68881/MC68882 FPU, memory-mapped on a 68000 or attached as the coprocessor of a 68020/030, with typical execution times, and the MC68040's on-chip FPU.
 * Timing-aware execution with per-instruction cycle accounting.
 * Supervisor and user modes, and trace mode (T1, and T0 from the MC68020 on).
-* Interrupt handling and exception processing, and the halted state after a double bus fault.
+* Interrupt handling (autovectored, vectored and spurious interrupts) and exception processing, and the halted state after a double bus fault.
 * Correct short exception frames for group 1/2 exceptions and 68000 group 0 bus/address error frames; format $0–$B frames and instruction restart on the 68010 and later.
 * 24-bit or 32-bit address bus with support for multiple devices, fixed-range mappings, and Atari ST-style region layout.
 * Tracing, breakpoints, cycle-budgeted execution, and verbose logging helpers with instruction-range disassembly.
