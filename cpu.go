@@ -418,6 +418,15 @@ type (
 		// privileged instruction, a bus or address error).
 		flowChanged     bool
 		traceSuppressed bool
+		// prefetch is set on the MC68000, whose prefetch queue holds the
+		// instruction word after the one being used: prefetchValid,
+		// prefetchAddress and prefetchWord (see prefetchedWord). An
+		// instruction that changes the program flow or writes the SR sets
+		// flowChanged, which empties the queue.
+		prefetch        bool
+		prefetchValid   bool
+		prefetchAddress uint32
+		prefetchWord    uint16
 		// stepDirty is set once the current step records any of the
 		// step-local state below, which resetStepDebugState clears.
 		stepDirty bool
@@ -723,6 +732,9 @@ func (cpu *CPU) Registers() Registers {
 // Registers: A[7] is the stack pointer that SR selects, and SSP, USP and MSP
 // hold the others. Registers a model does not have are ignored by it.
 func (cpu *CPU) SetRegisters(regs Registers) {
+	if regs.PC != cpu.regs.PC || regs.SR != cpu.regs.SR {
+		cpu.flowChanged = true // refill the MC68000's prefetch queue
+	}
 	cpu.regs = regs
 	cpu.regs.SR &= cpu.srMask
 	cpu.refreshTracing()
@@ -733,6 +745,7 @@ func (cpu *CPU) SetRegisters(regs Registers) {
 // into memory without going through the reset vector. It also ends a STOP.
 func (cpu *CPU) SetPC(pc uint32) {
 	cpu.regs.PC = pc
+	cpu.flowChanged = true
 	cpu.stopped = false
 }
 
@@ -1182,6 +1195,7 @@ func (cpu *CPU) raiseGroup0Exception(vector uint32) error {
 		return err
 	}
 	cpu.regs.PC = handler
+	cpu.flowChanged = true
 	frame := ExceptionStackFrame{
 		Format:              ExceptionStackFrameGroup0,
 		StackPointer:        sp,
@@ -1414,7 +1428,12 @@ func (cpu *CPU) handleFaultError(err error, currentInstruction bool) error {
 func (cpu *CPU) beginTrace() uint16 {
 	sr := cpu.regs.SR
 	if sr&srTrace != 0 {
-		cpu.flowChanged, cpu.traceSuppressed = false, false
+		if !cpu.prefetch {
+			// On the MC68000, which has no T0, flowChanged empties the
+			// prefetch queue, and prefetchedWord clears it.
+			cpu.flowChanged = false
+		}
+		cpu.traceSuppressed = false
 	}
 	return sr
 }
@@ -1729,6 +1748,15 @@ func (cpu *CPU) checkAccessBreakpoint(address uint32, kind BreakpointType) error
 
 func (cpu *CPU) fetchOpcode() (uint16, error) {
 	pc := cpu.regs.PC
+	if cpu.prefetch {
+		opcode, err := cpu.prefetchedWord(pc)
+		if err != nil {
+			return 0, err
+		}
+		cpu.rememberOpcodePC(pc)
+		cpu.regs.PC += uint32(Word)
+		return opcode, nil
+	}
 	opcode, ok := cpu.readProgramFastWord(pc)
 	if !ok {
 		value, err := cpu.readProgram(Word, pc)
@@ -1770,6 +1798,7 @@ func (cpu *CPU) Reset() error {
 		return cpu.haltOnFault(err)
 	}
 	cpu.regs.PC = pc
+	cpu.flowChanged = true
 	cpu.cycles = 0
 	cpu.coprocessorBusy = [8]uint64{}
 	cpu.fault = faultInfo{}
@@ -1821,7 +1850,8 @@ func newCPU(bus *Bus, cfg cpuConfig) (*CPU, error) {
 		return nil, ErrBusInUse
 	}
 	bus.setAddressMask(cfg.model.addressMask())
-	c := CPU{bus: bus, ops: opcodesFor(cfg.model), model: cfg.model, addrMask: cfg.model.addressMask(), srMask: cfg.model.srMask(), interrupts: newInterruptController(), cycleRounding: cfg.cycleRounding, nextEvent: noEvent}
+	c := CPU{bus: bus, ops: opcodesFor(cfg.model), model: cfg.model, addrMask: cfg.model.addressMask(), srMask: cfg.model.srMask(), interrupts: newInterruptController(), cycleRounding: cfg.cycleRounding, nextEvent: noEvent,
+		prefetch: cfg.model == M68000}
 	c.operands.init(cfg.model)
 	for _, a := range cfg.coprocessors {
 		c.coprocessors[a.id&7] = a.c
@@ -1893,6 +1923,9 @@ func (cpu *CPU) pop(s Size) (uint32, error) {
 }
 
 func (cpu *CPU) popPc(s Size) (uint32, error) {
+	if cpu.prefetch {
+		return cpu.popPrefetched(s)
+	}
 	var res uint32
 	var ok bool
 	switch s {
@@ -1914,6 +1947,83 @@ func (cpu *CPU) popPc(s Size) (uint32, error) {
 		cpu.regs.PC++ // never odd
 	}
 	return res, nil
+}
+
+// popPrefetched is popPc on the MC68000: its words come through the
+// prefetch queue.
+func (cpu *CPU) popPrefetched(s Size) (uint32, error) {
+	w, err := cpu.prefetchedWord(cpu.regs.PC)
+	if err != nil {
+		return 0, err
+	}
+	cpu.regs.PC += uint32(Word)
+	res := uint32(w)
+	if s == Long {
+		low, err := cpu.prefetchedWord(cpu.regs.PC)
+		if err != nil {
+			return 0, err
+		}
+		cpu.regs.PC += uint32(Word)
+		res = res<<16 | uint32(low)
+	}
+	return res, nil
+}
+
+// prefetchedWord returns the instruction word at pc, the next one the
+// MC68000 uses, and prefetches the word after it, as the real CPU does when
+// it takes a word from its prefetch queue. An instruction's own writes come
+// after that, so an instruction that writes the word after its last one, the
+// next opcode, does not change the instruction that runs next: the CPU runs
+// the word it prefetched. A jump, branch, exception or SR write empties the
+// queue (see flowChanged), and the CPU then reads the target again.
+//
+// The real CPU prefetches one word further at the end of some instructions
+// before their last write; that is not modelled. A prefetch that fails (a bus
+// error, say, past the end of memory) is not reported: the word is read
+// again, and the fault taken, when the CPU uses it.
+func (cpu *CPU) prefetchedWord(pc uint32) (uint16, error) {
+	if cpu.flowChanged {
+		cpu.flowChanged = false
+		cpu.prefetchValid = false
+	}
+	w := cpu.prefetchWord
+	if !cpu.prefetchValid || cpu.prefetchAddress != pc {
+		var ok bool
+		if w, ok = cpu.readProgramFastWord(pc); !ok {
+			value, err := cpu.readProgram(Word, pc)
+			if err != nil {
+				cpu.prefetchValid = false
+				return 0, err
+			}
+			w = uint16(value)
+		}
+	}
+
+	next := pc + uint32(Word)
+	if v, ok := cpu.readProgramFastWord(next); ok {
+		cpu.prefetchWord = v
+	} else {
+		fault := cpu.fault
+		value, err := cpu.readProgram(Word, next)
+		if err != nil {
+			cpu.fault = fault
+			cpu.prefetchValid = false
+			return cpu.usePrefetched(w), nil
+		}
+		cpu.prefetchWord = uint16(value)
+	}
+	cpu.prefetchAddress, cpu.prefetchValid = next, true
+	return cpu.usePrefetched(w), nil
+}
+
+// usePrefetched records w, an instruction word the MC68000 uses, for the
+// instruction trace, and returns it.
+func (cpu *CPU) usePrefetched(w uint16) uint16 {
+	if cpu.traceInstructions {
+		cpu.traceBytes = appendTraceValue(cpu.traceBytes, Word, uint32(w))
+		cpu.stepDirty = true
+	}
+	return w
 }
 
 // popImmediate reads immediate data of size s from the instruction stream. A
@@ -2132,7 +2242,9 @@ func (cpu *CPU) traceBusAccess(size Size, address uint32, value uint32, ctx acce
 		FunctionCode:     ctx.functionCode & 7,
 	}
 
-	if ctx.instructionFetch() && !ctx.write {
+	if ctx.instructionFetch() && !ctx.write && !cpu.prefetch {
+		// The MC68000 records the words it uses in prefetchedWord: the bus
+		// also fetches the word after them.
 		cpu.traceBytes = appendTraceValue(cpu.traceBytes, size, value)
 		cpu.stepDirty = true
 	}

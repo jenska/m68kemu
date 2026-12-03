@@ -144,12 +144,17 @@ func TestBusTracerDistinguishesInstructionFetchAndDataAccess(t *testing.T) {
 		t.Fatalf("data write failed: %v", err)
 	}
 
-	if len(accesses) != 3 {
-		t.Fatalf("expected 3 traced accesses, got %d", len(accesses))
+	// The MC68000 also prefetches the word after the NOP.
+	if len(accesses) != 4 {
+		t.Fatalf("expected 4 traced accesses, got %d", len(accesses))
 	}
 	if accesses[0].Address != startPC || accesses[0].Size != Word || accesses[0].Value != 0x4e71 || !accesses[0].InstructionFetch || accesses[0].Write {
 		t.Fatalf("unexpected fetch trace: %+v", accesses[0])
 	}
+	if accesses[1].Address != startPC+2 || !accesses[1].InstructionFetch || accesses[1].Write {
+		t.Fatalf("unexpected prefetch trace: %+v", accesses[1])
+	}
+	accesses = accesses[1:]
 	if accesses[1].Address != 0x3000 || accesses[1].Size != Byte || accesses[1].Value != 0x12 || accesses[1].InstructionFetch || accesses[1].Write {
 		t.Fatalf("unexpected read trace: %+v", accesses[1])
 	}

@@ -123,7 +123,8 @@ func TestDeviceSeesProgramFunctionCode(t *testing.T) {
 	dev.put(Word, 0x20000, 0x4e71) // NOP
 	cpu.SetPC(0x20000)
 	step(t, cpu)
-	expectCodes(t, dev, FCSupervisorProgram)
+	// The NOP and the word after it, which the MC68000 prefetches.
+	expectCodes(t, dev, FCSupervisorProgram, FCSupervisorProgram)
 }
 
 func TestSupervisorOnlyDeviceBusErrorsUserAccess(t *testing.T) {

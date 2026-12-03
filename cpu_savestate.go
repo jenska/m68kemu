@@ -11,9 +11,10 @@ import (
 
 // Save states. SaveState writes everything that decides how the CPU goes on
 // from the next instruction: the registers, the cycle count, whether the CPU
-// is stopped or halted, the interrupt requests queued through
-// RequestInterrupt, the MMU with its translation caches, every coprocessor
-// and every device on the bus that implements encoding.BinaryMarshaler
+// is stopped or halted, the MC68000's prefetch queue, the interrupt requests
+// queued through RequestInterrupt, the MMU with its translation caches, every
+// coprocessor and every device on the bus that implements
+// encoding.BinaryMarshaler
 // (RAM does, and so do the FPU and its coprocessor interface in packages
 // fpu and fpu/cir), and the scheduler time.
 //
@@ -142,6 +143,9 @@ func (cpu *CPU) saveState() ([]byte, error) {
 	e.U64(cpu.cycles)
 	e.Bool(cpu.stopped)
 	e.Bool(cpu.halted)
+	e.Bool(cpu.prefetchValid && !cpu.flowChanged)
+	e.U32(cpu.prefetchAddress)
+	e.U16(cpu.prefetchWord)
 
 	ic := cpu.interrupts
 	ic.mu.Lock()
@@ -201,6 +205,9 @@ func (cpu *CPU) loadState(data []byte) error {
 	cycles := d.U64()
 	stopped := d.Bool()
 	halted := d.Bool()
+	prefetchValid := d.Bool()
+	prefetchAddress := d.U32()
+	prefetchWord := d.U16()
 	var requests [8][]pendingInterrupt
 	for level := 1; level < 8; level++ {
 		n := d.U32()
@@ -282,6 +289,9 @@ func (cpu *CPU) loadState(data []byte) error {
 	cpu.instructionStartCycles = cycles
 	cpu.stopped = stopped
 	cpu.halted = halted
+	cpu.prefetchValid = prefetchValid && cpu.prefetch
+	cpu.prefetchAddress, cpu.prefetchWord = prefetchAddress, prefetchWord
+	cpu.flowChanged = false
 	cpu.coprocessorBusy = busy
 	cpu.code, cpu.data = fastPage{}, fastPage{}
 	cpu.refreshTracing()

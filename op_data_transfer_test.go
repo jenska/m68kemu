@@ -517,6 +517,7 @@ func TestMovepOpmodes(t *testing.T) {
 	for i, b := range []byte{0xAA, 0, 0xBB, 0, 0xCC, 0, 0xDD} {
 		_ = ram.Write(Byte, 0x3000+uint32(i), uint32(b))
 	}
+	cpu.SetPC(pc) // the MC68000 prefetched the old word at pc
 	if err := cpu.Step(); err != nil {
 		t.Fatalf("MOVEP.L (0,A0),D0: %v", err)
 	}

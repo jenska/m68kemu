@@ -32,7 +32,7 @@ The CPU core is in good shape for integration work:
 
 Still missing for a complete Atari ST:
 
-* Prefetch-sensitive behavior and any remaining compatibility gaps found by larger TOS / software workloads.
+* Any remaining compatibility gaps found by larger TOS / software workloads.
 
 The MC68010, MC68020, MC68030 and MC68040 are supported (see [CPU Models](#cpu-models)), with the MC68030 and MC68040 MMUs (see [MMU](#mmu-mc68030) and [MC68040](#mc68040)). So is the MC68881/MC68882 FPU, memory-mapped on a 68000 or as the coprocessor of a 68020/030, and the MC68040's on-chip FPU (see [FPU](#fpu-mc68881mc68882)). See [doc/roadmap.md](doc/roadmap.md).
 
@@ -105,6 +105,16 @@ explicitly, and `Model()` reports it:
 ```go
 cpu, err := m68kemu.NewCPU(bus, m68kemu.WithModel(m68kemu.M68010))
 ```
+
+The MC68000 has its prefetch queue: when it takes an instruction word, it
+fetches the word after it. An instruction that writes the next instruction's
+opcode does not change what runs next, as on the real CPU; self-modifying
+code sees its write only after a branch, jump, exception or SR write, which
+empty the queue. `SetPC`, and `SetRegisters` with a new PC or SR, empty it
+too, so load new code at the PC before starting there or call `SetPC`
+afterwards. The bus sees the prefetches, also of the word after a branch.
+Where the real CPU fetches a further word before an instruction's last
+write, the emulator does not.
 
 The MC68010 adds the VBR, SFC and DFC registers, the instructions MOVEC,
 MOVES, RTD and MOVE CCR,<ea>, a privileged MOVE SR,<ea>, and exception stack

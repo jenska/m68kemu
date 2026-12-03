@@ -201,9 +201,11 @@ func TestMemoryDeviceExecutesInstructions(t *testing.T) {
 	if processor.regs.D[0] != 0x7f || processor.regs.PC != 0x1004 {
 		t.Fatalf("D0 = %08x, PC = %06x; want 0000007f, 001004", processor.regs.D[0], processor.regs.PC)
 	}
-	// MOVEQ 4 + NOP 4, plus 4 wait states for each instruction word.
-	if delta := processor.Cycles() - start; delta != 16 {
-		t.Fatalf("cycles advanced %d, want 16", delta)
+	// MOVEQ 4 + NOP 4, plus 4 wait states for each instruction word: the
+	// two instructions and the word after the NOP, which the MC68000
+	// prefetches.
+	if delta := processor.Cycles() - start; delta != 20 {
+		t.Fatalf("cycles advanced %d, want 20", delta)
 	}
 	if mem.reads != 0 {
 		t.Fatalf("instruction fetch went through the bus %d times", mem.reads)

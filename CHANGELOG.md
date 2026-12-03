@@ -50,6 +50,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
   loaded CPU continues cycle for cycle as the saved one. `LoadState`
   returns `ErrStateMismatch` for a state of a differently built machine and
   leaves everything unchanged on an error. Scheduler events are not saved
+- The MC68000's prefetch queue: when the CPU takes an instruction word it
+  fetches the word after it, so an instruction that writes the next opcode
+  runs the old one next, as on the real CPU. A branch, jump, exception, SR
+  write, `SetPC` or `Reset` empties the queue. The prefetches appear on the
+  bus, cost wait states like any fetch, and the queue is part of the save
+  state. Later models are unchanged
 
 ### Fixed
 

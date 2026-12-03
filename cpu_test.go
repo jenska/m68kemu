@@ -209,7 +209,9 @@ func TestCycleCounterWaitStates(t *testing.T) {
 		t.Fatalf("failed to execute NOP: %v", err)
 	}
 
-	expected := uint64(6) // 4 base cycles + 2 wait states for the opcode fetch
+	// 4 base cycles + 2 wait states each for the opcode fetch and the
+	// prefetch of the word after it.
+	expected := uint64(8)
 	if cpu.Cycles() != expected {
 		t.Fatalf("unexpected cycles with wait states: got %d want %d", cpu.Cycles(), expected)
 	}

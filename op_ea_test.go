@@ -124,6 +124,7 @@ func TestEAAbsoluteWordAndLong(t *testing.T) {
 		t.Fatalf("absolute word address mismatch: %08x", addr)
 	}
 
+	cpu.SetPC(cpu.regs.PC) // empty the MC68000's prefetch queue
 	if err := cpu.bus.Write(Word, cpu.regs.PC, 0x8001); err != nil {
 		t.Fatalf("write signed absolute word failed: %v", err)
 	}
@@ -135,6 +136,7 @@ func TestEAAbsoluteWordAndLong(t *testing.T) {
 		t.Fatalf("signed absolute word address mismatch: %08x", addr)
 	}
 
+	cpu.SetPC(cpu.regs.PC) // empty the MC68000's prefetch queue
 	if err := cpu.bus.Write(Long, cpu.regs.PC, 0xAABBCCDD); err != nil {
 		t.Fatalf("write absolute long failed: %v", err)
 	}
