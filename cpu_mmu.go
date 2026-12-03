@@ -29,12 +29,12 @@ type physicalMemory struct{ cpu *CPU }
 
 func (p physicalMemory) ReadLong(address uint32) (uint32, error) {
 	p.cpu.addCycles(tableSearchCycles)
-	return p.cpu.bus.Read(Long, address)
+	return p.cpu.bus.ReadFC(FCSupervisorData, Long, address)
 }
 
 func (p physicalMemory) WriteLong(address uint32, value uint32) error {
 	p.cpu.addCycles(tableSearchCycles)
-	return p.cpu.bus.Write(Long, address, value)
+	return p.cpu.bus.WriteFC(FCSupervisorData, Long, address, value)
 }
 
 // refreshTranslation updates cpu.translating after the MMU's state may have
@@ -77,7 +77,7 @@ func (cpu *CPU) readTranslated(size Size, address uint32, ctx accessContext) (ui
 			cpu.addCycles(page.waitFor(size))
 		}
 	} else {
-		value, err := cpu.bus.Read(size, t.Physical)
+		value, err := cpu.bus.ReadFC(FunctionCode(ctx.functionCode), size, t.Physical)
 		if err != nil {
 			cpu.recordFault(address, ctx, size, 0)
 			return 0, BusError(address)
@@ -115,7 +115,7 @@ func (cpu *CPU) writeTranslated(size Size, address uint32, value uint32, ctx acc
 		if page.wait != 0 {
 			cpu.addCycles(page.waitFor(size))
 		}
-	} else if err := cpu.bus.Write(size, t.Physical, value); err != nil {
+	} else if err := cpu.bus.WriteFC(FunctionCode(ctx.functionCode), size, t.Physical, value); err != nil {
 		cpu.recordFault(address, ctx, size, value)
 		return BusError(address)
 	}

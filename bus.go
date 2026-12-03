@@ -75,7 +75,10 @@ type Bus struct {
 	fastLow             fastTable
 	fastHigh            [256]*fastTable
 	hasWaitStateDevices bool
-	hasPageMap          bool
+	// hasFunctionCodeDevices is set while a device on the bus implements
+	// FunctionCodeDevice, so ReadFC and WriteFC look for it.
+	hasFunctionCodeDevices bool
+	hasPageMap             bool
 	// low holds the device ranges of the 64 KB pages of the first 16 MB,
 	// all a 24-bit bus decodes. high extends the map to 32 bits: the top
 	// address byte selects a pageTable, allocated only where devices sit.
@@ -163,8 +166,14 @@ func (b *Bus) Reset() {
 }
 
 // Read forwards a read to the mapped device after performing alignment and
-// mapping checks.
+// mapping checks. It has no function code: a FunctionCodeDevice gets it
+// through Read (see ReadFC).
 func (b *Bus) Read(s Size, address uint32) (uint32, error) {
+	return b.read(s, address, 0, false)
+}
+
+// read is Read and ReadFC: withFC passes fc to a FunctionCodeDevice.
+func (b *Bus) read(s Size, address uint32, fc FunctionCode, withFC bool) (uint32, error) {
 	address &= b.mask
 
 	if err := b.validateAlignment(address, s); err != nil {
@@ -172,18 +181,18 @@ func (b *Bus) Read(s Size, address uint32) (uint32, error) {
 	}
 
 	if s == Long {
-		high, err := b.readCycle(Word, address)
+		high, err := b.readCycle(Word, address, fc, withFC)
 		if err != nil {
 			return 0, err
 		}
-		low, err := b.readCycle(Word, (address+uint32(Word))&b.mask)
+		low, err := b.readCycle(Word, (address+uint32(Word))&b.mask, fc, withFC)
 		if err != nil {
 			return 0, err
 		}
 		return (high << 16) | low, nil
 	}
 
-	return b.readCycle(s, address)
+	return b.readCycle(s, address, fc, withFC)
 }
 
 // Peek reads from the mapped device without charging wait states. Devices may
@@ -211,8 +220,14 @@ func (b *Bus) Peek(s Size, address uint32) (uint32, error) {
 }
 
 // Write forwards a write to the mapped device after performing alignment and
-// mapping checks.
+// mapping checks. It has no function code: a FunctionCodeDevice gets it
+// through Write (see WriteFC).
 func (b *Bus) Write(s Size, address uint32, value uint32) error {
+	return b.write(s, address, value, 0, false)
+}
+
+// write is Write and WriteFC: withFC passes fc to a FunctionCodeDevice.
+func (b *Bus) write(s Size, address uint32, value uint32, fc FunctionCode, withFC bool) error {
 	address &= b.mask
 
 	if err := b.validateAlignment(address, s); err != nil {
@@ -220,13 +235,13 @@ func (b *Bus) Write(s Size, address uint32, value uint32) error {
 	}
 
 	if s == Long {
-		if err := b.writeCycle(Word, address, value>>16); err != nil {
+		if err := b.writeCycle(Word, address, value>>16, fc, withFC); err != nil {
 			return err
 		}
-		return b.writeCycle(Word, (address+uint32(Word))&b.mask, value)
+		return b.writeCycle(Word, (address+uint32(Word))&b.mask, value, fc, withFC)
 	}
 
-	return b.writeCycle(s, address, value)
+	return b.writeCycle(s, address, value, fc, withFC)
 }
 
 func (b *Bus) wait(size Size, address uint32, dev Device) {
@@ -246,13 +261,18 @@ func (b *Bus) wait(size Size, address uint32, dev Device) {
 	}
 }
 
-func (b *Bus) readCycle(s Size, address uint32) (uint32, error) {
+func (b *Bus) readCycle(s Size, address uint32, fc FunctionCode, withFC bool) (uint32, error) {
 	dev := b.deviceForAddress(address)
 	if dev == nil {
 		return 0, BusError(address)
 	}
 
 	b.wait(s, address, dev)
+	if withFC {
+		if fd, ok := dev.(FunctionCodeDevice); ok {
+			return fd.ReadFC(fc, s, address)
+		}
+	}
 	return dev.Read(s, address)
 }
 
@@ -265,13 +285,18 @@ func (b *Bus) peekCycle(s Size, address uint32) (uint32, error) {
 	return peekDevice(dev, s, address)
 }
 
-func (b *Bus) writeCycle(s Size, address uint32, value uint32) error {
+func (b *Bus) writeCycle(s Size, address uint32, value uint32, fc FunctionCode, withFC bool) error {
 	dev := b.deviceForAddress(address)
 	if dev == nil {
 		return BusError(address)
 	}
 
 	b.wait(s, address, dev)
+	if withFC {
+		if fd, ok := dev.(FunctionCodeDevice); ok {
+			return fd.WriteFC(fc, s, address, value)
+		}
+	}
 	return dev.Write(s, address, value)
 }
 
@@ -279,6 +304,7 @@ func (b *Bus) refreshTopology() {
 	b.singleDevice = nil
 	b.singleRAM = nil
 	b.hasWaitStateDevices = false
+	b.hasFunctionCodeDevices = false
 	b.hasPageMap = false
 	b.low = pageTable{}
 	b.high = [256]*pageTable{}
@@ -300,6 +326,9 @@ func (b *Bus) refreshTopology() {
 		}
 		if _, ok := dev.(WaitStateDevice); ok {
 			b.hasWaitStateDevices = true
+		}
+		if hasFunctionCodes(dev) {
+			b.hasFunctionCodeDevices = true
 		}
 
 		var contains func(uint32) bool

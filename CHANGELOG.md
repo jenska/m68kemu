@@ -26,6 +26,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
   `ErrHalted`, `RunCycles` lets the cycles pass with the scheduler running,
   and `RunUntil` stops with `RunStopHalted`. `Halted()` and
   `DebugState().Halted` report it
+- Function codes for devices: a device that implements
+  `FunctionCodeDevice` gets the CPU's reads and writes through `ReadFC` and
+  `WriteFC` with the access's `FunctionCode` (user or supervisor data or
+  program, or the space SFC or DFC names for MOVES), for example to answer
+  user accesses with a bus error. Exception stacking and the MMUs' table
+  searches use the supervisor data space, vector reads the supervisor
+  program space. `Bus.ReadFC` and `Bus.WriteFC` make such accesses; `Read`
+  and `Write` stay without a function code. A memory device that implements
+  `FunctionCodeDevice` is called for every access instead of being read
+  directly
 
 ### Fixed
 

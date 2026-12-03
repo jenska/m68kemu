@@ -105,6 +105,9 @@ func (b *Bus) memorySpanOf(dev Device) (memorySpan, bool) {
 	if _, ok := dev.(WaitStateDevice); ok {
 		return memorySpan{}, false
 	}
+	if hasFunctionCodes(dev) {
+		return memorySpan{}, false // it wants to see every access
+	}
 	mem, readOnly := md.Memory()
 	start, end := md.AddressRange()
 	if len(mem) == 0 || start&b.mask != start || end&b.mask != end || end < start {

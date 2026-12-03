@@ -65,8 +65,8 @@ func movec(cpu *CPU) error {
 
 // moves moves between a general register and memory in the address space
 // selected by SFC (reads) or DFC (writes). Byte and word loads into an address
-// register are sign-extended. The bus does not distinguish address spaces, so
-// the function code only shows in bus traces and fault status words.
+// register are sign-extended. A FunctionCodeDevice sees the function code;
+// it also shows in bus traces and fault status words.
 func moves(cpu *CPU) error {
 	if ok, err := cpu.requireSupervisor(); err != nil || !ok {
 		return err

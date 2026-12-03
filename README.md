@@ -228,6 +228,25 @@ such a device switches banks or changes its range. Devices listed earlier on
 the bus win where ranges overlap, so a ROM overlay at address 0 in front of
 RAM works as on the Atari ST.
 
+A device that implements `FunctionCodeDevice` also sees the function code
+(FC2-FC0) of every access the CPU makes, through `ReadFC` and `WriteFC`:
+user or supervisor, program or data, and for MOVES the space SFC or DFC
+names. That lets a device answer only supervisor accesses, as the Atari ST
+does for its I/O area:
+
+```go
+func (g *glue) ReadFC(fc m68kemu.FunctionCode, size m68kemu.Size, address uint32) (uint32, error) {
+ if !fc.Supervisor() {
+  return 0, m68kemu.BusError(address)
+ }
+ return g.Read(size, address)
+}
+```
+
+The CPU accesses `RAM` and `ROM` directly, so to guard part of a RAM (the
+ST's first 2 KB), put a `FunctionCodeDevice` for that range ahead of the RAM
+and let it forward the accesses it allows.
+
 ### Cycle Scheduler
 
 Machine devices can follow CPU time by attaching a scheduler:

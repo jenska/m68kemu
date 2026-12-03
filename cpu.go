@@ -651,7 +651,7 @@ func (cpu *CPU) readCtx(size Size, address uint32, ctx accessContext) (uint32, e
 		if cpu.translating {
 			return cpu.readTranslated(size, address, ctx)
 		}
-		result, err := cpu.bus.Read(size, address)
+		result, err := cpu.bus.ReadFC(FunctionCode(ctx.functionCode), size, address)
 		if err != nil {
 			cpu.recordFault(faultAddress(address, err), ctx, size, 0)
 		} else if cpu.shouldTraceBusAccess(ctx) {
@@ -697,7 +697,7 @@ func (cpu *CPU) writeCtx(size Size, address uint32, value uint32, ctx accessCont
 		if cpu.translating {
 			return cpu.writeTranslated(size, address, value, ctx)
 		}
-		if err := cpu.bus.Write(size, address, value); err != nil {
+		if err := cpu.bus.WriteFC(FunctionCode(ctx.functionCode), size, address, value); err != nil {
 			cpu.recordFault(faultAddress(address, err), ctx, size, value)
 			return err
 		}
@@ -1759,13 +1759,13 @@ func (cpu *CPU) Reset() error {
 	}
 	cpu.stopped = false
 	cpu.halted = false
-	ssp, err := cpu.bus.Read(Long, 0)
+	ssp, err := cpu.bus.ReadFC(FCSupervisorProgram, Long, 0)
 	if err != nil {
 		return cpu.haltOnFault(err)
 	}
 	cpu.regs.A[7] = ssp
 	cpu.regs.SSP = ssp
-	pc, err := cpu.bus.Read(Long, 4)
+	pc, err := cpu.bus.ReadFC(FCSupervisorProgram, Long, 4)
 	if err != nil {
 		return cpu.haltOnFault(err)
 	}
