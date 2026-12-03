@@ -1,6 +1,6 @@
 # Roadmap: MC68010 to MC68040
 
-m68kemu emulates the whole family from the MC68000 to the MC68040: the MC68000, MC68010, MC68020, MC68030 and MC68040, the MC68030 and MC68040 MMUs and the MC68851 PMMU, and the MC68881/MC68882 FPU and the MC68040's on-chip FPU. The phases below are all done except the MC68040's format $4 frame; this document records how the emulator got there.
+m68kemu emulates the whole family from the MC68000 to the MC68040: the MC68000, MC68010, MC68020, MC68030 and MC68040, the MC68030 and MC68040 MMUs and the MC68851 PMMU, and the MC68881/MC68882 FPU and the MC68040's on-chip FPU. The phases below are all done except the MC68040's format $4 frame; this document records how the emulator got there. [Next Steps](#next-steps) lists what is still open.
 
 ## Repository Layout
 
@@ -122,6 +122,62 @@ MC68881/MC68882 times, with the FPU running concurrently with the CPU.
   unsupported data types raise exceptions for the operating system's
   floating-point library (the M68040FPSP) to handle
 * stack frame format $3 (done) and $4
+
+## Next Steps
+
+Open points, in order of their use for the emulator's main goal, a complete
+Atari ST. None of them is scheduled yet.
+
+### 7. Atari ST bus timing
+
+* **E clock and VPA:** 6800-type peripherals, on the ST the keyboard and
+  MIDI ACIAs, are accessed in step with the E clock (the CPU clock divided
+  by ten), so an access costs a number of extra cycles that depends on the
+  phase of E. Today a device can only have fixed wait states; a device
+  option for E clock synchronisation would model it.
+* **Interrupt acknowledge timing:** the ST takes the HBL and VBL interrupts
+  as autovectors with VPA, so the acknowledge is in step with the E clock
+  and its time varies by a few cycles. Demos and raster effects depend on
+  that jitter.
+* **Bus arbitration (BR/BG):** the blitter of the Mega ST and STE and the DMA
+  chip take the bus from the CPU. A device needs a way to hold the CPU off
+  the bus for a number of cycles.
+* **The MC68000's further prefetch:** some instructions prefetch one word
+  further at the end, before their last write, and the address error frame
+  has exact contents that depend on the prefetch. Neither is modelled; a few
+  copy protections and CPU test programs check them.
+* **The RESET instruction:** it calls `Bus.Reset`, the same as a cold start.
+  Devices that react to the reset pulse differently need a hook of their own.
+
+### 8. Accuracy of the later models
+
+* **MC68010 timing outside loop mode:** the MC68010 uses the MC68000's
+  cycle times except in loop mode; its own tables are in section 9 of the
+  M68000 User's Manual.
+* **Caches:** the MC68020's instruction cache, the MC68030's instruction and
+  data caches and the MC68040's caches with the CACR modes are not modelled.
+  They matter for timing and for self-modifying code that relies on stale
+  cache contents.
+* **The MC68040's format $4 frame** (the last open point of phase 6).
+* **The MC68040's arithmetic FPU exceptions** of implemented instructions.
+* **CALLM/RTM with type $01 module descriptors.**
+* **Overlapped FPU execution** of consecutive FPU instructions.
+
+### 9. Tools
+
+* **GDB remote stub,** so that `m68k-elf-gdb` can debug a program in the
+  emulator, built on the existing breakpoints, hooks and `DebugState`.
+* **Reverse execution:** save states at intervals, and deterministic
+  re-execution from the nearest one up to the target.
+* **Profiler:** cycles per PC or per function, built on the hooks.
+
+### 10. More models
+
+* **MC68EC020, MC68EC030 and MC68LC040:** the variants with a 24-bit
+  address bus (the MC68EC020) or without an MMU or an FPU. The address mask
+  is already chosen per model.
+* **MC68060, CPU32 (MC68332) or ColdFire:** each would be a phase of its
+  own.
 
 ## Testing Across Models
 
