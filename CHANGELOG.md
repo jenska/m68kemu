@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-03
+
+### Changed
+
+- General FPU instructions no longer allocate: the FPU variants of
+  `BenchmarkFFT` run without allocations and about 9% faster
+- The bus finds devices and fast memory through one page table, and reads,
+  writes and peeks, with or without a function code, share one access path
+- The save state parts list each field once, for saving and loading. The
+  format is unchanged: states saved by v1.10.0 load as before
+- The opcode tables are built from effective address categories; the
+  opcode map moved to the tests, which check the tables against it. The
+  tables are unchanged
+- `doc/roadmap.md` lists the open points as next steps
+
 ## [1.10.0] - 2026-12-03
 
 ### Added
