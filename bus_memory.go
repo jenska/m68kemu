@@ -140,32 +140,29 @@ func (rom *ROM) Bytes() []byte {
 	return rom.mem
 }
 
+var ramState = state.Part[RAM]{Tag: "m68kemu.RAM", Version: 1, Fields: (*RAM).state}
+
+func (ram *RAM) state(s *state.Stream) {
+	s.U32(&ram.offset)
+	s.Bytes(&ram.mem)
+}
+
 // MarshalBinary implements encoding.BinaryMarshaler: it saves the RAM's
 // contents for CPU.SaveState.
-func (ram *RAM) MarshalBinary() ([]byte, error) {
-	e := state.NewEncoder("m68kemu.RAM", 1)
-	e.U32(ram.offset)
-	e.Bytes(ram.mem)
-	return e.Data(), nil
-}
+func (ram *RAM) MarshalBinary() ([]byte, error) { return ramState.Save(ram) }
 
 // UnmarshalBinary implements encoding.BinaryUnmarshaler. The state must come
 // from a RAM at the same address with the same size. It copies the contents
 // into the RAM's memory, which the bus keeps using.
 func (ram *RAM) UnmarshalBinary(data []byte) error {
-	d, _, err := state.NewDecoder(data, "m68kemu.RAM", 1)
-	if err != nil {
+	n := *ram
+	if err := ramState.Load(&n, data); err != nil {
 		return err
 	}
-	offset := d.U32()
-	mem := d.Bytes()
-	if err := d.Finish(); err != nil {
-		return err
-	}
-	if offset != ram.offset || len(mem) != len(ram.mem) {
+	if n.offset != ram.offset || len(n.mem) != len(ram.mem) {
 		return fmt.Errorf("%w: RAM of %d bytes at %#x, not %d bytes at %#x",
-			ErrStateMismatch, len(mem), offset, len(ram.mem), ram.offset)
+			ErrStateMismatch, len(n.mem), n.offset, len(ram.mem), ram.offset)
 	}
-	copy(ram.mem, mem)
+	copy(ram.mem, n.mem)
 	return nil
 }

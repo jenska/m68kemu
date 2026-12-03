@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/jenska/m68kemu/internal/state"
 )
@@ -93,169 +94,151 @@ func unmarshalPart(part any, data []byte, what string) error {
 	return nil
 }
 
-func encodeRegisters(e *state.Encoder, r *Registers) {
-	for _, v := range r.D {
-		e.U32(v)
-	}
-	for _, v := range r.A {
-		e.U32(v)
-	}
-	e.U32(r.PC)
-	e.U16(r.SR)
-	e.U32(r.SSP)
-	e.U32(r.USP)
-	e.U16(r.IR)
-	e.U32(r.VBR)
-	e.U8(r.SFC)
-	e.U8(r.DFC)
-	e.U32(r.MSP)
-	e.U32(r.CACR)
-	e.U32(r.CAAR)
+// cpuState is the CPU's own save state, with the saved states of its MMU,
+// coprocessors and devices: saveState gathers it from the CPU, and
+// loadState loads it whole before it changes anything.
+type cpuState struct {
+	model           Model
+	regs            Registers
+	cycles          uint64
+	stopped, halted bool
+	prefetchValid   bool
+	prefetchAddress uint32
+	prefetchWord    uint16
+	loop            loopState
+	requests        [8][]pendingInterrupt
+	busy            [8]uint64
+	mmu             []byte
+	coprocessors    [8][]byte
+	devices         [][]byte
+	hasScheduler    bool
+	now, carry      uint64
 }
 
-func decodeRegisters(d *state.Decoder) Registers {
-	var r Registers
+// state lists the fields of the save state. When loading, st holds the
+// model and the number of devices of the CPU that loads it.
+func (st *cpuState) state(s *state.Stream) {
+	model := st.model
+	if state.Uint8(s, &model); model != st.model && s.Err() == nil {
+		s.Error(fmt.Errorf("%w: a save state of an %v, not an %v", ErrStateMismatch, model, st.model))
+		return
+	}
+	st.regs.state(s)
+	s.U64(&st.cycles)
+	s.Bools(&st.stopped, &st.halted, &st.prefetchValid)
+	s.U32(&st.prefetchAddress)
+	s.U16(&st.prefetchWord)
+	st.loop.state(s)
+	for level := 1; level < 8; level++ {
+		state.Slice(s, &st.requests[level], func(s *state.Stream, r *pendingInterrupt) {
+			s.U8(&r.vector)
+			s.Bool(&r.autoVector)
+		})
+	}
+	for i := range st.busy {
+		s.U64(&st.busy[i])
+	}
+	s.Bytes(&st.mmu)
+	for i := range st.coprocessors {
+		s.Bytes(&st.coprocessors[i])
+	}
+	n := uint32(len(st.devices))
+	if s.U32(&n); n != uint32(len(st.devices)) && s.Err() == nil {
+		s.Error(fmt.Errorf("%w: %d devices on the bus, not %d", ErrStateMismatch, len(st.devices), n))
+		return
+	}
+	for i := range st.devices {
+		s.Bytes(&st.devices[i])
+	}
+	if s.Bool(&st.hasScheduler); st.hasScheduler {
+		s.U64(&st.now)
+		s.U64(&st.carry)
+	}
+}
+
+func (r *Registers) state(s *state.Stream) {
 	for i := range r.D {
-		r.D[i] = d.U32()
+		s.U32(&r.D[i])
 	}
 	for i := range r.A {
-		r.A[i] = d.U32()
+		s.U32(&r.A[i])
 	}
-	r.PC = d.U32()
-	r.SR = d.U16()
-	r.SSP = d.U32()
-	r.USP = d.U32()
-	r.IR = d.U16()
-	r.VBR = d.U32()
-	r.SFC = d.U8()
-	r.DFC = d.U8()
-	r.MSP = d.U32()
-	r.CACR = d.U32()
-	r.CAAR = d.U32()
-	return r
+	s.U32(&r.PC)
+	s.U16(&r.SR)
+	s.U32(&r.SSP)
+	s.U32(&r.USP)
+	s.U16(&r.IR)
+	s.U32(&r.VBR)
+	s.U8(&r.SFC)
+	s.U8(&r.DFC)
+	s.U32(&r.MSP)
+	s.U32(&r.CACR)
+	s.U32(&r.CAAR)
+}
+
+// state lists the loop mode's fields; the times follow from the opcode.
+func (l *loopState) state(s *state.Stream) {
+	s.Bool(&l.active)
+	s.U32(&l.pc)
+	s.U16(&l.opcode)
+	s.U16(&l.dbcc)
+	if s.Loading() && l.active {
+		var ok bool
+		if l.times, ok = loopTimes(l.opcode); !ok {
+			s.Fail("loop mode with an instruction that cannot loop")
+		}
+	}
 }
 
 func (cpu *CPU) saveState() ([]byte, error) {
-	e := state.NewEncoder("m68kemu.CPU", cpuStateVersion)
-	e.U8(uint8(cpu.model))
-	encodeRegisters(e, &cpu.regs)
-	e.U64(cpu.cycles)
-	e.Bool(cpu.stopped)
-	e.Bool(cpu.halted)
-	e.Bool(cpu.prefetchValid && !cpu.flowChanged)
-	e.U32(cpu.prefetchAddress)
-	e.U16(cpu.prefetchWord)
-	l := &cpu.loop
-	e.Bool(l.active)
-	e.U32(l.pc)
-	e.U16(l.opcode)
-	e.U16(l.dbcc)
-
+	st := cpuState{
+		model:           cpu.model,
+		regs:            cpu.regs,
+		cycles:          cpu.cycles,
+		stopped:         cpu.stopped,
+		halted:          cpu.halted,
+		prefetchValid:   cpu.prefetchValid && !cpu.flowChanged,
+		prefetchAddress: cpu.prefetchAddress,
+		prefetchWord:    cpu.prefetchWord,
+		loop:            cpu.loop,
+		busy:            cpu.coprocessorBusy,
+		devices:         make([][]byte, len(cpu.bus.devices)),
+	}
 	ic := cpu.interrupts
 	ic.mu.Lock()
-	for level := 1; level < 8; level++ {
-		e.U32(uint32(len(ic.requests[level])))
-		for _, r := range ic.requests[level] {
-			e.U8(r.vector)
-			e.Bool(r.autoVector)
-		}
+	for level := range ic.requests {
+		st.requests[level] = slices.Clone(ic.requests[level])
 	}
 	ic.mu.Unlock()
 
-	for _, busy := range cpu.coprocessorBusy {
-		e.U64(busy)
-	}
-	mmuState, err := marshalPart(cpu.mmu)
-	if err != nil {
+	var err error
+	if st.mmu, err = marshalPart(cpu.mmu); err != nil {
 		return nil, fmt.Errorf("MMU: %w", err)
 	}
-	e.Bytes(mmuState)
 	for id, cp := range cpu.coprocessors {
-		data, err := marshalPart(cp)
-		if err != nil {
+		if st.coprocessors[id], err = marshalPart(cp); err != nil {
 			return nil, fmt.Errorf("coprocessor %d: %w", id, err)
 		}
-		e.Bytes(data)
 	}
-
-	e.U32(uint32(len(cpu.bus.devices)))
 	for i, dev := range cpu.bus.devices {
-		data, err := marshalPart(unwrapDevice(dev))
-		if err != nil {
+		if st.devices[i], err = marshalPart(unwrapDevice(dev)); err != nil {
 			return nil, fmt.Errorf("device %d: %w", i, err)
 		}
-		e.Bytes(data)
 	}
-
-	s := cpu.scheduler
-	e.Bool(s != nil)
-	if s != nil {
+	if s := cpu.scheduler; s != nil {
 		s.sync()
-		e.U64(s.now)
-		e.U64(s.carry)
+		st.hasScheduler, st.now, st.carry = true, s.now, s.carry
 	}
-	return e.Data(), nil
+	return state.Save("m68kemu.CPU", cpuStateVersion, st.state)
 }
 
 func (cpu *CPU) loadState(data []byte) error {
-	d, _, err := state.NewDecoder(data, "m68kemu.CPU", cpuStateVersion)
-	if err != nil {
+	st := cpuState{model: cpu.model, devices: make([][]byte, len(cpu.bus.devices))}
+	if err := state.Load(data, "m68kemu.CPU", cpuStateVersion, st.state); err != nil {
 		return err
 	}
-	if m := Model(d.U8()); d.Err() == nil && m != cpu.model {
-		return fmt.Errorf("%w: a save state of an %v, not an %v", ErrStateMismatch, m, cpu.model)
-	}
-	regs := decodeRegisters(d)
-	cycles := d.U64()
-	stopped := d.Bool()
-	halted := d.Bool()
-	prefetchValid := d.Bool()
-	prefetchAddress := d.U32()
-	prefetchWord := d.U16()
-	loop := loopState{active: d.Bool(), pc: d.U32(), opcode: d.U16(), dbcc: d.U16()}
-	if loop.active {
-		var ok bool
-		if loop.times, ok = loopTimes(loop.opcode); !ok || !cpu.loopCapable {
-			d.Fail("loop mode with an instruction that cannot loop")
-		}
-	}
-	var requests [8][]pendingInterrupt
-	for level := 1; level < 8; level++ {
-		n := d.U32()
-		if d.Err() != nil {
-			break
-		}
-		for range n {
-			r := pendingInterrupt{vector: d.U8(), autoVector: d.Bool()}
-			if d.Err() != nil {
-				break
-			}
-			requests[level] = append(requests[level], r)
-		}
-	}
-	var busy [8]uint64
-	for i := range busy {
-		busy[i] = d.U64()
-	}
-	mmuState := d.Bytes()
-	var coprocessors [8][]byte
-	for i := range coprocessors {
-		coprocessors[i] = d.Bytes()
-	}
-	if n := d.U32(); d.Err() == nil && n != uint32(len(cpu.bus.devices)) {
-		return fmt.Errorf("%w: %d devices on the bus, not %d", ErrStateMismatch, len(cpu.bus.devices), n)
-	}
-	devices := make([][]byte, len(cpu.bus.devices))
-	for i := range devices {
-		devices[i] = d.Bytes()
-	}
-	hasScheduler := d.Bool()
-	var now, carry uint64
-	if hasScheduler {
-		now, carry = d.U64(), d.U64()
-	}
-	if err := d.Finish(); err != nil {
-		return err
+	if st.loop.active && !cpu.loopCapable {
+		return fmt.Errorf("%w: loop mode on a CPU without it", state.ErrCorrupt)
 	}
 
 	// Load the parts, and put back the ones loaded already if one fails.
@@ -279,12 +262,12 @@ func (cpu *CPU) loadState(data []byte) error {
 		undos = append(undos, undo{s, before})
 		return nil
 	}
-	err = load(cpu.mmu, mmuState, "MMU")
+	err := load(cpu.mmu, st.mmu, "MMU")
 	for id := 0; id < len(cpu.coprocessors) && err == nil; id++ {
-		err = load(cpu.coprocessors[id], coprocessors[id], fmt.Sprintf("coprocessor %d", id))
+		err = load(cpu.coprocessors[id], st.coprocessors[id], fmt.Sprintf("coprocessor %d", id))
 	}
 	for i := 0; i < len(cpu.bus.devices) && err == nil; i++ {
-		err = load(unwrapDevice(cpu.bus.devices[i]), devices[i], fmt.Sprintf("device %d", i))
+		err = load(unwrapDevice(cpu.bus.devices[i]), st.devices[i], fmt.Sprintf("device %d", i))
 	}
 	if err != nil {
 		for i := len(undos) - 1; i >= 0; i-- {
@@ -293,28 +276,28 @@ func (cpu *CPU) loadState(data []byte) error {
 		return err
 	}
 
-	cpu.regs = regs
+	cpu.regs = st.regs
 	cpu.regs.SR &= cpu.srMask
 	cpu.restartRegs = cpu.regs
-	cpu.cycles = cycles
-	cpu.instructionStartCycles = cycles
-	cpu.stopped = stopped
-	cpu.halted = halted
-	cpu.prefetchValid = prefetchValid && cpu.prefetch
-	cpu.prefetchAddress, cpu.prefetchWord = prefetchAddress, prefetchWord
+	cpu.cycles = st.cycles
+	cpu.instructionStartCycles = st.cycles
+	cpu.stopped = st.stopped
+	cpu.halted = st.halted
+	cpu.prefetchValid = st.prefetchValid && cpu.prefetch
+	cpu.prefetchAddress, cpu.prefetchWord = st.prefetchAddress, st.prefetchWord
 	cpu.flowChanged = false
-	cpu.loop = loop
-	cpu.coprocessorBusy = busy
+	cpu.loop = st.loop
+	cpu.coprocessorBusy = st.busy
 	cpu.code, cpu.data = fastPage{}, fastPage{}
 	cpu.refreshTracing()
 	cpu.refreshTranslation()
 
 	ic := cpu.interrupts
 	ic.mu.Lock()
-	ic.requests = requests
+	ic.requests = st.requests
 	highest := uint32(0)
 	for level := 7; level > 0; level-- {
-		if len(requests[level]) > 0 {
+		if len(st.requests[level]) > 0 {
 			highest = uint32(level)
 			break
 		}
@@ -338,11 +321,11 @@ func (cpu *CPU) loadState(data []byte) error {
 	cpu.refreshDebugModes()
 
 	if s := cpu.scheduler; s != nil {
-		if hasScheduler {
-			s.Reset(now)
-			s.carry = carry
+		if st.hasScheduler {
+			s.Reset(st.now)
+			s.carry = st.carry
 		} else {
-			s.Reset(cycles)
+			s.Reset(st.cycles)
 		}
 	}
 	return nil

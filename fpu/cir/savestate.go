@@ -3,11 +3,35 @@ package cir
 import (
 	"fmt"
 
-	"github.com/jenska/m68kemu/fpu"
 	"github.com/jenska/m68kemu/internal/state"
 )
 
 const stateVersion = 1
+
+// state lists the interface's protocol state, after the FPU's own state in
+// fpuState.
+func (c *CIR) state(s *state.Stream, fpuState *[]byte) {
+	s.Bytes(fpuState)
+	s.U64(&c.busyUntil)
+	s.U64(&c.lastClock)
+	s.U16(&c.response)
+	state.Uint8(s, &c.phase)
+	s.U16(&c.op.Command)
+	state.Int32(s, &c.op.Register)
+	state.Int32(s, &c.op.In)
+	state.Int32(s, &c.op.Out)
+	s.U32(&c.dynamic)
+	s.Bytes(&c.data)
+	s.U32(&c.header)
+	s.U16(&c.restoreStatus)
+	s.U16(&c.registerSelect)
+	s.U16(&c.operationWord)
+	s.U32(&c.operandAddress)
+	s.U32(&c.instruction)
+	if s.Loading() && c.phase > phaseRestore {
+		s.Fail("an unknown CIR phase")
+	}
+}
 
 // MarshalBinary implements encoding.BinaryMarshaler: it saves the FPU and
 // the interface's protocol state, so a command that is in progress (its
@@ -18,67 +42,28 @@ func (c *CIR) MarshalBinary() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := state.NewEncoder("cir.CIR", stateVersion)
-	e.Bytes(fpuState)
-	e.U64(c.busyUntil)
-	e.U64(c.lastClock)
-	e.U16(c.response)
-	e.U8(uint8(c.phase))
-	e.U16(c.op.Command)
-	e.U32(uint32(int32(c.op.Register)))
-	e.U32(uint32(c.op.In))
-	e.U32(uint32(c.op.Out))
-	e.U32(c.dynamic)
-	e.Bytes(c.data)
-	e.U32(c.header)
-	e.U16(c.restoreStatus)
-	e.U16(c.registerSelect)
-	e.U16(c.operationWord)
-	e.U32(c.operandAddress)
-	e.U32(c.instruction)
-	return e.Data(), nil
+	return state.Save("cir.CIR", stateVersion, func(s *state.Stream) { c.state(s, &fpuState) })
 }
 
 // UnmarshalBinary implements encoding.BinaryUnmarshaler. On an error c and
 // its FPU are unchanged.
 func (c *CIR) UnmarshalBinary(data []byte) error {
-	d, _, err := state.NewDecoder(data, "cir.CIR", stateVersion)
-	if err != nil {
-		return err
-	}
-	fpuState := d.Bytes()
 	n := *c
-	n.busyUntil = d.U64()
-	n.lastClock = d.U64()
-	n.response = d.U16()
-	n.phase = int(d.U8())
-	n.op = fpu.Operation{Command: d.U16(), Register: int(int32(d.U32())), In: int(d.U32()), Out: int(d.U32())}
-	n.dynamic = d.U32()
-	pending := d.Bytes()
-	n.header = d.U32()
-	n.restoreStatus = d.U16()
-	n.registerSelect = d.U16()
-	n.operationWord = d.U16()
-	n.operandAddress = d.U32()
-	n.instruction = d.U32()
-	if n.phase > phaseRestore {
-		d.Fail("an unknown CIR phase")
-	}
-	if err := d.Finish(); err != nil {
+	var fpuState []byte
+	if err := state.Load(data, "cir.CIR", stateVersion, func(s *state.Stream) { n.state(s, &fpuState) }); err != nil {
 		return err
 	}
-	switch {
-	case pending == nil, n.phase == phaseOutput || n.phase == phaseSave:
-	case len(pending) > len(c.in):
+	incoming := n.data != nil && n.phase != phaseOutput && n.phase != phaseSave
+	if incoming && len(n.data) > len(n.in) {
 		return fmt.Errorf("%w: more operand bytes than the CIR buffers", state.ErrCorrupt)
 	}
 	if err := c.FPU.UnmarshalBinary(fpuState); err != nil {
 		return err
 	}
+	pending := n.data
 	n.FPU = c.FPU
 	*c = n
-	c.data = pending
-	if pending != nil && c.phase != phaseOutput && c.phase != phaseSave {
+	if incoming {
 		// Operands coming in collect in the in buffer, as write does.
 		c.data = append(c.in[:0], pending...)
 	}
