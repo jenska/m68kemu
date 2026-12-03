@@ -167,14 +167,15 @@ func (cpu *CPU) cpGeneral(cp Coprocessor, id uint16) error {
 		}
 	}
 	result, err := cp.Execute(uint16(cmd), dynamic, operand)
-	var trap *fpu.Trap
-	if errors.As(err, &trap) {
-		// The reduced MC68040 FPU leaves the instruction to software. The
-		// stacked PC is the next instruction's.
-		cpu.overrideInstructionCycles(exceptionCyclesIllegal)
-		return cpu.raiseExceptionFrame(uint32(trap.Vector), cpu.regs.SR|srSupervisor, cpu.regs.PC, cpu.regs.PC, trap.Format, effectiveAddress)
-	}
 	if err != nil {
+		// trap escapes to the heap, so it is declared only on this path.
+		var trap *fpu.Trap
+		if errors.As(err, &trap) {
+			// The reduced MC68040 FPU leaves the instruction to software.
+			// The stacked PC is the next instruction's.
+			cpu.overrideInstructionCycles(exceptionCyclesIllegal)
+			return cpu.raiseExceptionFrame(uint32(trap.Vector), cpu.regs.SR|srSupervisor, cpu.regs.PC, cpu.regs.PC, trap.Format, effectiveAddress)
+		}
 		return errCoprocessorRejected
 	}
 	if timing := cpu.coprocessorTimings[id]; timing != nil {
