@@ -1749,9 +1749,24 @@ func (cpu *CPU) checkAccessBreakpoint(address uint32, kind BreakpointType) error
 func (cpu *CPU) fetchOpcode() (uint16, error) {
 	pc := cpu.regs.PC
 	if cpu.prefetch {
-		opcode, err := cpu.prefetchedWord(pc)
-		if err != nil {
-			return 0, err
+		// prefetchedWord's common case, inlined here for the opcode.
+		var opcode uint16
+		if idx := pc&cpu.addrMask - cpu.code.base; !cpu.traceInstructions && cpu.code.wait == 0 &&
+			pc&1 == 0 && uint64(idx)+4 <= uint64(len(cpu.code.mem)) {
+			mem := cpu.code.mem[idx : idx+4]
+			opcode = cpu.prefetchWord
+			if !cpu.prefetchValid || cpu.prefetchAddress != pc || cpu.flowChanged {
+				opcode = uint16(mem[0])<<8 | uint16(mem[1])
+				cpu.flowChanged = false
+				cpu.prefetchValid = true
+			}
+			cpu.prefetchWord = uint16(mem[2])<<8 | uint16(mem[3])
+			cpu.prefetchAddress = pc + uint32(Word)
+		} else {
+			var err error
+			if opcode, err = cpu.prefetchedWordSlow(pc); err != nil {
+				return 0, err
+			}
 		}
 		cpu.rememberOpcodePC(pc)
 		cpu.regs.PC += uint32(Word)
@@ -1982,6 +1997,28 @@ func (cpu *CPU) popPrefetched(s Size) (uint32, error) {
 // error, say, past the end of memory) is not reported: the word is read
 // again, and the fault taken, when the CPU uses it.
 func (cpu *CPU) prefetchedWord(pc uint32) (uint16, error) {
+	// The common case: pc and the word after it are in the cached code page,
+	// without wait states, and the CPU is not tracing.
+	idx := pc&cpu.addrMask - cpu.code.base
+	if !cpu.traceInstructions && cpu.code.wait == 0 && pc&1 == 0 &&
+		uint64(idx)+4 <= uint64(len(cpu.code.mem)) {
+		mem := cpu.code.mem[idx : idx+4]
+		w := cpu.prefetchWord
+		if !cpu.prefetchValid || cpu.prefetchAddress != pc || cpu.flowChanged {
+			w = uint16(mem[0])<<8 | uint16(mem[1])
+			cpu.flowChanged = false
+			cpu.prefetchValid = true
+		}
+		cpu.prefetchWord = uint16(mem[2])<<8 | uint16(mem[3])
+		cpu.prefetchAddress = pc + uint32(Word)
+		return w, nil
+	}
+	return cpu.prefetchedWordSlow(pc)
+}
+
+// prefetchedWordSlow is prefetchedWord for a fetch outside the cached code
+// page or with wait states, and while tracing.
+func (cpu *CPU) prefetchedWordSlow(pc uint32) (uint16, error) {
 	if cpu.flowChanged {
 		cpu.flowChanged = false
 		cpu.prefetchValid = false
