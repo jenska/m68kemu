@@ -41,6 +41,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
   device acknowledges. The CPU takes vector 24 (`XSpuriousInterrupt`), as
   the real CPU does when the acknowledge cycle ends with a bus error, and
   `InterruptInfo.Spurious` reports it
+- Save states: `CPU.SaveState` and `CPU.LoadState` save and restore the
+  registers, cycle count, stopped and halted state, queued interrupt
+  requests, the MMU including its address translation caches, the
+  coprocessors, the scheduler time and every bus device that implements
+  `encoding.BinaryMarshaler` and `encoding.BinaryUnmarshaler`. `RAM`,
+  `fpu.FPU`, `cir.CIR` and the MMUs of package `mmu` implement them. A
+  loaded CPU continues cycle for cycle as the saved one. `LoadState`
+  returns `ErrStateMismatch` for a state of a differently built machine and
+  leaves everything unchanged on an error. Scheduler events are not saved
 
 ### Fixed
 

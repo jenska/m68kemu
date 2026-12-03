@@ -19,6 +19,7 @@ This project provides a Motorola 68000-family CPU emulator for retro-computing p
 * `RunUntil` stop conditions for instruction budgets, exact PC stops, PC ranges, exceptions, bus-access matches, and custom predicates.
 * Optional rolling debug history plus helpers to inspect the last exception stack frame.
 * Optional cycle scheduler hooks for machine-level devices such as timers, video, DMA, and interrupt controllers.
+* Save states of the CPU, its MMU and FPU, RAM and any device that implements `encoding.BinaryMarshaler`.
 
 ## Current Status
 
@@ -267,6 +268,38 @@ middle of an instruction, so a device whose state changes continuously (a
 video counter, a free-running timer) computes it from `Now()` when it is
 read. `SetClockRatio` makes scheduler time run at a device clock instead of
 the CPU clock.
+
+### Save States
+
+`SaveState` writes everything that decides how the CPU goes on: the
+registers, the cycle count, whether it is stopped or halted, queued interrupt
+requests, the MMU with its address translation caches, the coprocessors, the
+scheduler time, and every device on the bus that implements both
+`encoding.BinaryMarshaler` and `encoding.BinaryUnmarshaler`. `RAM` does, and
+so do `fpu.FPU` and `cir.CIR`. `LoadState` continues from such a state, and
+the CPU then runs cycle for cycle as the saved one would have:
+
+```go
+var buf bytes.Buffer
+if err := cpu.SaveState(&buf); err != nil {
+ return err
+}
+// ...
+if err := cpu.LoadState(&buf); err != nil {
+ return err
+}
+```
+
+The state belongs to the machine it was saved from: `LoadState` needs a CPU of
+the same model with the same coprocessors and the same devices on the bus in
+the same order, and returns `ErrStateMismatch` otherwise. On any error it
+leaves the CPU and the devices as they were.
+
+Not saved are the configuration (options, `ROM`, the bus layout), the
+`IRQSource`, hooks, breakpoints and history, and the scheduler's events, which
+are functions. `LoadState` drops pending events, so a machine saves its own
+devices' state through `MarshalBinary` and schedules their next events again
+after loading.
 
 ### Verbose Logging And Range Disassembly
 

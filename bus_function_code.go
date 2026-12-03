@@ -65,13 +65,7 @@ type FunctionCodeDevice interface {
 // hasFunctionCodes reports whether dev, or the device a MapDevice wrapper
 // holds, implements FunctionCodeDevice.
 func hasFunctionCodes(dev Device) bool {
-	switch d := dev.(type) {
-	case *mappedDevice:
-		return hasFunctionCodes(d.device)
-	case *mappedWaitStateDevice:
-		return hasFunctionCodes(d.device)
-	}
-	_, ok := dev.(FunctionCodeDevice)
+	_, ok := unwrapDevice(dev).(FunctionCodeDevice)
 	return ok
 }
 

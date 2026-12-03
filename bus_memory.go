@@ -2,6 +2,8 @@ package m68kemu
 
 import (
 	"fmt"
+
+	"github.com/jenska/m68kemu/internal/state"
 )
 
 // RAM is flat read/write memory at a fixed address range. It is a
@@ -136,4 +138,34 @@ func (rom *ROM) Memory() ([]byte, bool) {
 // Bytes returns the ROM's contents; index 0 is the byte at its start address.
 func (rom *ROM) Bytes() []byte {
 	return rom.mem
+}
+
+// MarshalBinary implements encoding.BinaryMarshaler: it saves the RAM's
+// contents for CPU.SaveState.
+func (ram *RAM) MarshalBinary() ([]byte, error) {
+	e := state.NewEncoder("m68kemu.RAM", 1)
+	e.U32(ram.offset)
+	e.Bytes(ram.mem)
+	return e.Data(), nil
+}
+
+// UnmarshalBinary implements encoding.BinaryUnmarshaler. The state must come
+// from a RAM at the same address with the same size. It copies the contents
+// into the RAM's memory, which the bus keeps using.
+func (ram *RAM) UnmarshalBinary(data []byte) error {
+	d, _, err := state.NewDecoder(data, "m68kemu.RAM", 1)
+	if err != nil {
+		return err
+	}
+	offset := d.U32()
+	mem := d.Bytes()
+	if err := d.Finish(); err != nil {
+		return err
+	}
+	if offset != ram.offset || len(mem) != len(ram.mem) {
+		return fmt.Errorf("%w: RAM of %d bytes at %#x, not %d bytes at %#x",
+			ErrStateMismatch, len(mem), offset, len(ram.mem), ram.offset)
+	}
+	copy(ram.mem, mem)
+	return nil
 }
