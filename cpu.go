@@ -64,6 +64,16 @@ const (
 	eaMaskImmediate       uint16 = 0x0004
 	eaMaskPCDisplacement  uint16 = 0x0002
 	eaMaskPCIndex         uint16 = 0x0001
+
+	// The addressing categories of the M68000 Family Programmer's
+	// Reference Manual.
+	eaMaskAll              uint16 = 0x0fff
+	eaMaskData                    = eaMaskAll &^ eaMaskAddressRegister
+	eaMaskAlterable               = eaMaskAll &^ (eaMaskImmediate | eaMaskPCDisplacement | eaMaskPCIndex)
+	eaMaskDataAlterable           = eaMaskData & eaMaskAlterable
+	eaMaskMemoryAlterable         = eaMaskDataAlterable &^ eaMaskDataRegister
+	eaMaskControl                 = eaMaskMemoryAlterable&^(eaMaskPostIncrement|eaMaskPreDecrement) | eaMaskPCDisplacement | eaMaskPCIndex
+	eaMaskControlAlterable        = eaMaskControl & eaMaskAlterable
 )
 
 type (
@@ -647,37 +657,31 @@ func (cpu *CPU) readCtx(size Size, address uint32, ctx accessContext) (uint32, e
 	if address&1 != 0 && size != Byte && cpu.model >= M68020 && !ctx.programSpace() {
 		return cpu.readMisaligned(size, address, ctx)
 	}
-	switch size {
-	case Byte, Word, Long:
-		if cpu.breakpoints != nil {
-			if err := cpu.checkAccessBreakpoint(address, BreakpointRead); err != nil {
-				return 0, err
-			}
+	if cpu.breakpoints != nil {
+		if err := cpu.checkAccessBreakpoint(address, BreakpointRead); err != nil {
+			return 0, err
 		}
-		if idx, ok := cpu.dataIndex(size, address); ok {
-			result := cpu.data.read(size, idx)
-			if cpu.data.wait != 0 {
-				cpu.addCycles(cpu.data.waitFor(size))
-			}
-			if cpu.shouldTraceBusAccess(ctx) {
-				cpu.traceBusAccess(size, address, result, ctx)
-			}
-			return result, nil
+	}
+	if idx, ok := cpu.dataIndex(size, address); ok {
+		result := cpu.data.read(size, idx)
+		if cpu.data.wait != 0 {
+			cpu.addCycles(cpu.data.waitFor(size))
 		}
-		if cpu.translating {
-			return cpu.readTranslated(size, address, ctx)
-		}
-		result, err := cpu.bus.ReadFC(FunctionCode(ctx.functionCode), size, address)
-		if err != nil {
-			cpu.recordFault(faultAddress(address, err), ctx, size, 0)
-		} else if cpu.shouldTraceBusAccess(ctx) {
+		if cpu.shouldTraceBusAccess(ctx) {
 			cpu.traceBusAccess(size, address, result, ctx)
 		}
-		return uint32(result), err
-	default:
-		return 0, fmt.Errorf("unknown operand size")
-
+		return result, nil
 	}
+	if cpu.translating {
+		return cpu.readTranslated(size, address, ctx)
+	}
+	result, err := cpu.bus.ReadFC(FunctionCode(ctx.functionCode), size, address)
+	if err != nil {
+		cpu.recordFault(faultAddress(address, err), ctx, size, 0)
+	} else if cpu.shouldTraceBusAccess(ctx) {
+		cpu.traceBusAccess(size, address, result, ctx)
+	}
+	return uint32(result), err
 }
 
 func (cpu *CPU) write(size Size, address uint32, value uint32) error {
@@ -693,38 +697,32 @@ func (cpu *CPU) writeCtx(size Size, address uint32, value uint32, ctx accessCont
 	if address&1 != 0 && size != Byte && cpu.model >= M68020 && !ctx.programSpace() {
 		return cpu.writeMisaligned(size, address, value, ctx)
 	}
-	switch size {
-	case Byte, Word, Long:
-		if cpu.breakpoints != nil {
-			if err := cpu.checkAccessBreakpoint(address, BreakpointWrite); err != nil {
-				return err
-			}
-		}
-		if idx, ok := cpu.dataIndex(size, address); ok && !cpu.data.readOnly {
-			cpu.data.write(size, idx, value)
-			if cpu.data.wait != 0 {
-				cpu.addCycles(cpu.data.waitFor(size))
-			}
-			if cpu.shouldTraceBusAccess(ctx) {
-				cpu.traceBusAccess(size, address, value, ctx)
-			}
-			return nil
-		}
-		if cpu.translating {
-			return cpu.writeTranslated(size, address, value, ctx)
-		}
-		if err := cpu.bus.WriteFC(FunctionCode(ctx.functionCode), size, address, value); err != nil {
-			cpu.recordFault(faultAddress(address, err), ctx, size, value)
+	if cpu.breakpoints != nil {
+		if err := cpu.checkAccessBreakpoint(address, BreakpointWrite); err != nil {
 			return err
+		}
+	}
+	if idx, ok := cpu.dataIndex(size, address); ok && !cpu.data.readOnly {
+		cpu.data.write(size, idx, value)
+		if cpu.data.wait != 0 {
+			cpu.addCycles(cpu.data.waitFor(size))
 		}
 		if cpu.shouldTraceBusAccess(ctx) {
 			cpu.traceBusAccess(size, address, value, ctx)
 		}
 		return nil
-	default:
-		return fmt.Errorf("unknown operand size")
-
 	}
+	if cpu.translating {
+		return cpu.writeTranslated(size, address, value, ctx)
+	}
+	if err := cpu.bus.WriteFC(FunctionCode(ctx.functionCode), size, address, value); err != nil {
+		cpu.recordFault(faultAddress(address, err), ctx, size, value)
+		return err
+	}
+	if cpu.shouldTraceBusAccess(ctx) {
+		cpu.traceBusAccess(size, address, value, ctx)
+	}
+	return nil
 }
 
 // Registers returns a copy of the programmer-visible registers. A[7] is the
@@ -992,24 +990,6 @@ func (cpu *CPU) opcodeException(vector uint32, instructionPC uint32) error {
 		return cpu.raiseExceptionWithPC(vector, cpu.regs.SR|srSupervisor, instructionPC, instructionPC)
 	}
 	return cpu.exceptionWithCycles(vector, exceptionCyclesIllegal)
-}
-
-// ExecuteInstruction runs an instruction without fetching it from memory. This allows
-// callers to execute single instructions directly through the API.
-func (cpu *CPU) executeInstruction(opcode uint16) error {
-	instructionPC := cpu.consumeOpcodePC()
-	if cpu.currentOpcodeValid {
-		return cpu.dispatchInstruction(opcode, instructionPC)
-	}
-	return cpu.executeInstructionWithContext(opcode, instructionPC)
-}
-
-// executeInstructionWithContext is the slow path for callers (tests, the public
-// API) that invoke an opcode without an active instruction context.
-func (cpu *CPU) executeInstructionWithContext(opcode uint16, instructionPC uint32) error {
-	cpu.beginRestartableContext(instructionPC)
-	defer cpu.endInstructionContext()
-	return cpu.dispatchInstruction(opcode, instructionPC)
 }
 
 // dispatchInstruction runs the opcode handler assuming the instruction context

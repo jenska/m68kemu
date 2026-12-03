@@ -26,21 +26,10 @@ type fastPage struct {
 	readOnly bool
 }
 
-type fastTable [256]fastPage
-
-// noFastPage is returned for the pages of an unmapped top address byte.
-var noFastPage fastPage
-
 // fastPageFor returns the direct memory of the page that holds the masked
 // address.
 func (b *Bus) fastPageFor(address uint32) *fastPage {
-	if top := uint8(address >> 24); top != 0 {
-		if table := b.fastHigh[top]; table != nil {
-			return &table[uint8(address>>16)]
-		}
-		return &noFastPage
-	}
-	return &b.fastLow[uint8(address>>16)]
+	return &b.pageFor(address).fast
 }
 
 // index returns the offset into p.mem of an aligned size-byte access at
@@ -122,16 +111,15 @@ func (b *Bus) memorySpanOf(dev Device) (memorySpan, bool) {
 // buildFastTables gives every page the largest span of it that the page map
 // assigns to a memory device.
 func (b *Bus) buildFastTables(spans map[Device]memorySpan) {
-	b.fastLow = fastTable{}
-	b.fastHigh = [256]*fastTable{}
 	if len(spans) == 0 {
 		return
 	}
-	fill := func(dst *fastTable, src *pageTable) {
-		for page := range src {
+	fill := func(table *pageTable) {
+		for i := range table {
+			p := &table[i]
 			var best *pageRange
-			for i := range src[page] {
-				r := &src[page][i]
+			for j := range p.ranges {
+				r := &p.ranges[j]
 				if _, ok := spans[r.device]; ok && (best == nil || r.end-r.start > best.end-best.start) {
 					best = r
 				}
@@ -147,7 +135,7 @@ func (b *Bus) buildFastTables(spans map[Device]memorySpan) {
 				}
 			}
 			span := spans[best.device]
-			dst[page] = fastPage{
+			p.fast = fastPage{
 				mem:      span.mem[start-span.start : best.end-span.start+1],
 				base:     start,
 				wait:     b.waitStates,
@@ -155,11 +143,10 @@ func (b *Bus) buildFastTables(spans map[Device]memorySpan) {
 			}
 		}
 	}
-	fill(&b.fastLow, &b.low)
-	for top, table := range b.high {
+	fill(&b.low)
+	for _, table := range b.high {
 		if table != nil {
-			b.fastHigh[top] = new(fastTable)
-			fill(b.fastHigh[top], table)
+			fill(table)
 		}
 	}
 }

@@ -41,9 +41,6 @@ func loopTimes(opcode uint16) (times [3]uint32, ok bool) {
 	if mode == 4 {
 		predec = 2
 	}
-	plus := func(t [3]uint32, extra uint32) ([3]uint32, bool) {
-		return [3]uint32{t[0] + extra, t[1] + extra, t[2] + extra}, true
-	}
 	size := (opcode >> 6) & 3 // 0 byte, 1 word, 2 long for most groups
 	opmode := (opcode >> 6) & 7
 
@@ -109,13 +106,15 @@ func loopTimes(opcode uint16) (times [3]uint32, ok bool) {
 	return times, false
 }
 
+// plus returns t with extra cycles added to each outcome, and true.
+func plus(t [3]uint32, extra uint32) ([3]uint32, bool) {
+	return [3]uint32{t[0] + extra, t[1] + extra, t[2] + extra}, true
+}
+
 // standardLoopTimes is loopTimes for OR, SUB, CMP, EOR, AND and ADD with
 // their address, extended and BCD forms (tables 9-7 and 9-17).
 func standardLoopTimes(opcode, opmode, mode uint16, memory bool, predec uint32) (times [3]uint32, ok bool) {
 	line := opcode >> 12
-	plus := func(t [3]uint32) ([3]uint32, bool) {
-		return [3]uint32{t[0] + predec, t[1] + predec, t[2] + predec}, true
-	}
 	long := opmode&3 == 2
 	switch {
 	case opmode == 3 || opmode == 7: // ADDA, SUBA, CMPA; MULU, MULS, DIVU, DIVS
@@ -125,14 +124,14 @@ func standardLoopTimes(opcode, opmode, mode uint16, memory bool, predec uint32) 
 		switch line {
 		case 0x9, 0xd:
 			if opmode == 7 {
-				return plus([3]uint32{22, 28, 26})
+				return plus([3]uint32{22, 28, 26}, predec)
 			}
-			return plus([3]uint32{18, 24, 22})
+			return plus([3]uint32{18, 24, 22}, predec)
 		case 0xb:
 			if opmode == 7 {
-				return plus([3]uint32{18, 24, 20})
+				return plus([3]uint32{18, 24, 20}, predec)
 			}
-			return plus([3]uint32{12, 18, 16})
+			return plus([3]uint32{12, 18, 16}, predec)
 		}
 		return times, false
 
@@ -143,26 +142,26 @@ func standardLoopTimes(opcode, opmode, mode uint16, memory bool, predec uint32) 
 		switch line {
 		case 0xb: // CMP
 			if long {
-				return plus([3]uint32{18, 24, 20})
+				return plus([3]uint32{18, 24, 20}, predec)
 			}
-			return plus([3]uint32{12, 18, 16})
+			return plus([3]uint32{12, 18, 16}, predec)
 		case 0x9: // SUB
 			if long {
-				return plus([3]uint32{20, 26, 24})
+				return plus([3]uint32{20, 26, 24}, predec)
 			}
 		case 0xd, 0xc, 0x8: // ADD, AND, OR
 			if long {
-				return plus([3]uint32{22, 28, 26})
+				return plus([3]uint32{22, 28, 26}, predec)
 			}
 		}
-		return plus([3]uint32{16, 22, 20})
+		return plus([3]uint32{16, 22, 20}, predec)
 
 	default: // opmode 4-6: Dn,<ea>, or the register-pair forms
 		if memory {
 			if long {
-				return plus([3]uint32{24, 30, 28})
+				return plus([3]uint32{24, 30, 28}, predec)
 			}
-			return plus([3]uint32{16, 22, 20})
+			return plus([3]uint32{16, 22, 20}, predec)
 		}
 		if mode != 1 { // Dn,Dn forms and EOR Dn,Dn
 			return times, false

@@ -65,3 +65,17 @@ func TestOpcodeValidityMatchesMotorola(t *testing.T) {
 		t.Errorf("%s (line, bits 11-6 in octal): %d opcodes, e.g. %v", k, len(ops), shown)
 	}
 }
+
+// TestOpcodeTableMatchesMap checks that each model's dispatch table has a
+// handler exactly for the opcode words of the model, ILLEGAL included.
+func TestOpcodeTableMatchesMap(t *testing.T) {
+	for _, m := range []Model{M68000, M68010, M68020, M68030, M68040} {
+		set := opcodesFor(m)
+		for op := range set.handlers {
+			has, valid := set.handlers[op] != nil, validFor(m, uint16(op)) || op == 0x4afc
+			if has != valid {
+				t.Errorf("%v: opcode %04x has a handler %v, is an opcode %v", m, op, has, valid)
+			}
+		}
+	}
+}

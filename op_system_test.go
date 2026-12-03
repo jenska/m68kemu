@@ -1,99 +1,37 @@
 package m68kemu
 
-import (
-	"reflect"
-	"testing"
-)
+import "testing"
 
-func TestClrAndTst(t *testing.T) {
-	cpu, ram := newEnvironment(t)
-	cpu.regs.SR |= srExtend
-
-	ram.Write(Long, 0x3000, 0xdeadbeef)
-	code := assemble(t, "CLR.L $3000\nTST.L $3000\n")
-	for i, b := range code {
-		ram.Write(Byte, cpu.regs.PC+uint32(i), uint32(b))
-	}
-
-	opcode, _ := cpu.fetchOpcode()
-	if err := cpu.executeInstruction(opcode); err != nil {
-		t.Fatalf("CLR failed: %v", err)
-	}
-	if got, _ := ram.Read(Long, 0x3000); got != 0 {
-		t.Fatalf("expected memory to be cleared, got %08x", got)
-	}
-	if cpu.regs.SR&srZero == 0 || cpu.regs.SR&srExtend == 0 {
-		t.Fatalf("expected zero set and extend preserved, SR=%04x", cpu.regs.SR)
-	}
-
-	opcode, _ = cpu.fetchOpcode()
-	if err := cpu.executeInstruction(opcode); err != nil {
-		t.Fatalf("TST failed: %v", err)
-	}
-	if cpu.regs.SR&srZero == 0 {
-		t.Fatalf("expected zero flag after TST on cleared memory")
-	}
-}
-
-func TestTrapStacksExceptionFrameAndJumps(t *testing.T) {
-	cpu, ram := newEnvironment(t)
-
-	// Simulate user mode and preset a distinct handler address.
-	cpu.regs.SR = 0x0700
-	handler := uint32(0x123456)
-	vector := uint32(1)
-	vectorNumber := XTrap + vector
-	vectorAddress := vectorNumber << 2
-
-	if err := ram.Write(Long, vectorAddress, handler); err != nil {
-		t.Fatalf("failed to write vector: %v", err)
-	}
-
-	code := assemble(t, "TRAP #1\n")
-	for i := range code {
-		addr := cpu.regs.PC + uint32(i)
-		if err := ram.Write(Byte, addr, uint32(code[i])); err != nil {
-			t.Fatalf("failed to write byte to %04x: %v", addr, err)
-		}
-	}
-
-	opcode, err := cpu.fetchOpcode()
-	if err != nil {
-		t.Fatalf("failed to fetch opcode: %v", err)
-	}
-	returnPC := cpu.regs.PC
-
-	if err := cpu.executeInstruction(opcode); err != nil {
-		t.Fatalf("failed to execute TRAP: %v", err)
-	}
-
-	expectedSP := uint32(0x1000 - (Word + Long))
-	if cpu.regs.A[7] != expectedSP {
-		t.Fatalf("unexpected SP after trap: got %08x want %08x", cpu.regs.A[7], expectedSP)
-	}
-
-	stackedVector, err := ram.Read(Word, expectedSP)
-	if err != nil {
-		t.Fatalf("failed reading stacked vector: %v", err)
-	}
-	if stackedVector != 0x0700 {
-		t.Fatalf("stacked SR mismatch: got %04x want %04x", stackedVector, 0x0700)
-	}
-
-	stackedPC, err := ram.Read(Long, expectedSP+uint32(Word))
-	if err != nil {
-		t.Fatalf("failed reading stacked PC: %v", err)
-	}
-	if stackedPC != returnPC {
-		t.Fatalf("stacked PC mismatch: got %08x want %08x", stackedPC, returnPC)
-	}
-
-	if cpu.regs.PC != handler {
-		t.Fatalf("PC did not jump to handler: got %08x want %08x", cpu.regs.PC, handler)
-	}
-	if cpu.regs.SR&srSupervisor == 0 {
-		t.Fatalf("trap did not set supervisor bit; SR=%04x", cpu.regs.SR)
-	}
+// newEnvironment starts at PC $2000 with SSP $1000 and SR $2700.
+func TestSystemInstructions(t *testing.T) {
+	runInstrCases(t, []instrCase{
+		{name: "CLR and TST", src: "CLR.L $3000\nTST.L $3000", sr: srX,
+			mem: []mem{{0x3000, Long, 0xdeadbeef}}, wantMem: []mem{{0x3000, Long, 0}}, ccr: "X-Z--"},
+		{name: "TRAP", src: "TRAP #1", sr: 0x0700, mem: []mem{{(XTrap + 1) << 2, Long, 0x123456}},
+			wantPC: 0x123456, wantSR: 0x2700, wantA: regs{7: 0x1000 - 6},
+			wantMem: []mem{{0x1000 - 6, Word, 0x0700}, {0x1000 - 4, Long, 0x2002}}},
+		{name: "ILLEGAL", src: "ILLEGAL", mem: []mem{{XIllegal << 2, Long, 0xbeef}}, wantPC: 0xbeef},
+		{name: "NEG.B", src: "NEG.B D0", d: regs{0: 1}, wantD: regs{0: 0xff}, ccr: "XN--C"},
+		{name: "EXT.W", src: "EXT.W D1", d: regs{1: 0x80}, wantD: regs{1: 0xff80}, ccr: "-N-vc"},
+		{name: "EXT.L", src: "EXT.W D1\nEXT.L D1", d: regs{1: 0x80}, wantD: regs{1: 0xffffff80}},
+		{name: "SWAP keeps X", src: "SWAP D2", sr: srX, d: regs{2: 0x12345678}, wantD: regs{2: 0x56781234}, ccr: "X--vc"},
+		{name: "EXG Dx,Dy", src: "EXG D3,D4", d: regs{3: 0xaaaaaaaa, 4: 0xbbbbbbbb}, wantD: regs{3: 0xbbbbbbbb, 4: 0xaaaaaaaa}},
+		{name: "EXG Dx,Ay", src: "EXG D0,A0", d: regs{0: 0xff}, a: regs{0: 0x11111111},
+			wantD: regs{0: 0x11111111}, wantA: regs{0: 0xff}},
+		{name: "TAS", src: "TAS (A0)", sr: srExtend, a: regs{0: 0x4000}, mem: []mem{{0x4000, Byte, 0}},
+			wantMem: []mem{{0x4000, Byte, 0x80}}, ccr: "XnZ--"},
+		// The CCR has five bits: $33 restores $13.
+		{name: "RTR", src: "RTR", mem: []mem{{0x1000, Word, 0x33}, {0x1002, Long, 0x4000}},
+			wantPC: 0x4000, wantSR: 0x2713, wantA: regs{7: 0x1006}},
+		// $12 | $7f ^ $3f = $2d, of which the five CCR bits stay.
+		{name: "ORI/ANDI/EORI to CCR", src: "ORI #$12,CCR\nANDI #$7f,CCR\nEORI #$3f,CCR", wantSR: 0x270d},
+		{name: "ORI to SR in user mode", src: "ORI #$700,SR", sr: 0x0700,
+			mem: []mem{{XPrivViolation << 2, Long, 0x4000}}, wantPC: 0x4000},
+		// MOVE (A7)+,CCR takes the low byte of the word, as saved by MOVE SR,-(A7).
+		{name: "MOVE (A7)+,CCR", src: "MOVE (A7)+,CCR", mem: []mem{{0x1000, Word, 0x2714}},
+			wantSR: 0x2714, wantA: regs{7: 0x1002}},
+		{name: "MOVE SR,D2", src: "MOVE SR,D2", sr: 0xa7f0, wantD: regs{2: 0xa7f0}},
+	})
 }
 
 func TestExecuteInstructionTrapUsesSharedSynchronousExceptionFrame(t *testing.T) {
@@ -190,96 +128,6 @@ func TestNopAdvancesPCAndLeavesState(t *testing.T) {
 
 	if cpu.regs.A != initialA {
 		t.Fatalf("address registers changed after NOP: got %+v want %+v", cpu.regs.A, initialA)
-	}
-}
-
-func TestNegExtSwapExg(t *testing.T) {
-	cpu, ram := newEnvironment(t)
-
-	// Prepare registers.
-	cpu.regs.D[0] = 1
-	cpu.regs.D[1] = 0x00000080
-	cpu.regs.D[2] = 0x12345678
-	cpu.regs.D[3] = 0xaaaaaaaa
-	cpu.regs.D[4] = 0xbbbbbbbb
-	cpu.regs.A[0] = 0x11111111
-
-	// Program: NEG.B D0; EXT.W D1; EXT.L D1; SWAP D2; EXG D3,D4; EXG D0,A0
-	program := []byte{
-		0x44, 0x00, // NEG.B D0
-		0x48, 0x81, // EXT.W D1
-		0x48, 0xC1, // EXT.L D1
-		0x48, 0x42, // SWAP D2
-		0xC9, 0x43, // EXG D3,D4
-		0xC1, 0x88, // EXG D0,A0
-	}
-
-	for i, b := range program {
-		if err := ram.Write(Byte, cpu.regs.PC+uint32(i), uint32(b)); err != nil {
-			t.Fatalf("failed to load program: %v", err)
-		}
-	}
-
-	step := func() uint16 {
-		opcode, err := cpu.fetchOpcode()
-		if err != nil {
-			t.Fatalf("failed to fetch opcode: %v", err)
-		}
-		if err := cpu.executeInstruction(opcode); err != nil {
-			t.Fatalf("execution failed for %04x: %v", opcode, err)
-		}
-		return opcode
-	}
-
-	step()
-	if cpu.regs.D[0]&0xff != 0xff {
-		t.Fatalf("NEG.B did not produce expected result, got %02x", cpu.regs.D[0]&0xff)
-	}
-	if cpu.regs.SR&(srCarry|srExtend) == 0 {
-		t.Fatalf("NEG.B should set carry/extend flags")
-	}
-
-	step()
-	if cpu.regs.D[1]&0xffff != 0xff80 {
-		t.Fatalf("EXT.W did not sign-extend byte, got %04x", cpu.regs.D[1]&0xffff)
-	}
-	if cpu.regs.SR&srNegative == 0 || cpu.regs.SR&(srOverflow|srCarry) != 0 {
-		t.Fatalf("EXT.W flags incorrect: %04x", cpu.regs.SR)
-	}
-
-	step()
-	if cpu.regs.D[1] != 0xffffff80 {
-		t.Fatalf("EXT.L did not sign-extend word, got %08x", cpu.regs.D[1])
-	}
-
-	step()
-	if cpu.regs.D[2] != 0x56781234 {
-		t.Fatalf("SWAP did not swap words, got %08x", cpu.regs.D[2])
-	}
-	if cpu.regs.SR&(srOverflow|srCarry) != 0 {
-		t.Fatalf("SWAP should clear V and C, SR=%04x", cpu.regs.SR)
-	}
-	if cpu.regs.SR&srExtend == 0 {
-		t.Fatalf("SWAP should preserve extend flag")
-	}
-
-	handler := opcodesFor(M68000).handlers[0xc943]
-	if handler == nil {
-		t.Fatalf("EXG Dx,Dy opcode not registered")
-	}
-	if reflect.ValueOf(handler).Pointer() != reflect.ValueOf(exgInstruction).Pointer() {
-		t.Fatalf("EXG opcode mapped to unexpected handler")
-	}
-	if opcode := step(); opcode != 0xc943 {
-		t.Fatalf("expected EXG Dx,Dy opcode, got %04x", opcode)
-	}
-	if cpu.regs.D[3] != 0xbbbbbbbb || cpu.regs.D[4] != 0xaaaaaaaa {
-		t.Fatalf("EXG Dx,Dy failed: D3=%08x D4=%08x", cpu.regs.D[3], cpu.regs.D[4])
-	}
-
-	step()
-	if cpu.regs.D[0] != 0x11111111 || cpu.regs.A[0] != 0x000000ff {
-		t.Fatalf("EXG Dx,Ay failed: D0=%08x A0=%08x", cpu.regs.D[0], cpu.regs.A[0])
 	}
 }
 
@@ -383,141 +231,6 @@ func TestStopInterruptRunsHandlerInstruction(t *testing.T) {
 	}
 }
 
-func TestRtrRestoresPcAndCcr(t *testing.T) {
-	cpu, ram := newEnvironment(t)
-
-	cpu.regs.SR = srSupervisor | 0x0700
-	stackBase := cpu.regs.A[7]
-
-	returnCCR := uint16(0x0033)
-	returnPC := uint32(0x004000)
-
-	ram.Write(Word, stackBase, uint32(returnCCR))
-	ram.Write(Long, stackBase+uint32(Word), returnPC)
-
-	code := assemble(t, "RTR")
-	for i, b := range code {
-		ram.Write(Byte, cpu.regs.PC+uint32(i), uint32(b))
-	}
-
-	if err := cpu.Step(); err != nil {
-		t.Fatalf("RTR failed: %v", err)
-	}
-	if cpu.regs.PC != returnPC {
-		t.Fatalf("RTR should restore PC, got %08x want %08x", cpu.regs.PC, returnPC)
-	}
-	expectedSR := uint16(0x2713) // the CCR has five bits: $33 restores $13
-	if cpu.regs.SR != expectedSR {
-		t.Fatalf("RTR should restore CCR and preserve upper SR bits, got %04x want %04x", cpu.regs.SR, expectedSR)
-	}
-	if cpu.regs.A[7] != stackBase+uint32(Word+Long) {
-		t.Fatalf("RTR should advance SP, got %04x want %04x", cpu.regs.A[7], stackBase+uint32(Word+Long))
-	}
-}
-
-func TestTas(t *testing.T) {
-	cpu, ram := newEnvironment(t)
-
-	cpu.regs.A[0] = 0x4000
-	if err := ram.Write(Byte, cpu.regs.A[0], 0x00); err != nil {
-		t.Fatalf("failed to seed memory: %v", err)
-	}
-
-	cpu.regs.SR = srExtend
-
-	code := assemble(t, "TAS (A0)")
-	for i, b := range code {
-		if err := ram.Write(Byte, cpu.regs.PC+uint32(i), uint32(b)); err != nil {
-			t.Fatalf("failed to write program: %v", err)
-		}
-	}
-
-	if err := cpu.Step(); err != nil {
-		t.Fatalf("TAS execution failed: %v", err)
-	}
-
-	value, err := ram.Read(Byte, cpu.regs.A[0])
-	if err != nil {
-		t.Fatalf("failed to read TAS result: %v", err)
-	}
-
-	if value != 0x80 {
-		t.Fatalf("TAS did not set high bit, got %02x", value)
-	}
-	if cpu.regs.SR&srZero == 0 || cpu.regs.SR&srNegative != 0 || cpu.regs.SR&srExtend == 0 {
-		t.Fatalf("TAS flags incorrect: SR=%04x", cpu.regs.SR)
-	}
-}
-
-func TestIllegalInstructionTriggersException(t *testing.T) {
-	cpu, ram := newEnvironment(t)
-
-	handler := uint32(0xbeef)
-	if err := ram.Write(Long, uint32(XIllegal<<2), handler); err != nil {
-		t.Fatalf("vector write: %v", err)
-	}
-
-	code := assemble(t, "ILLEGAL\n")
-	for i, b := range code {
-		if err := ram.Write(Byte, cpu.regs.PC+uint32(i), uint32(b)); err != nil {
-			t.Fatalf("write code: %v", err)
-		}
-	}
-
-	opcode, err := cpu.fetchOpcode()
-	if err != nil {
-		t.Fatalf("fetch: %v", err)
-	}
-	if err := cpu.executeInstruction(opcode); err != nil {
-		t.Fatalf("exec: %v", err)
-	}
-
-	if cpu.regs.PC != handler {
-		t.Fatalf("expected PC to jump to handler %08x got %08x", handler, cpu.regs.PC)
-	}
-}
-
-func TestLogicalImmediateCcrAndSr(t *testing.T) {
-	cpu, ram := newEnvironment(t)
-	cpu.regs.SR = 0x0000
-
-	addr := cpu.regs.PC
-	ram.Write(Word, addr, 0x003c)
-	ram.Write(Word, addr+uint32(Word), 0x0012)
-	ram.Write(Word, addr+uint32(2*Word), 0x023c)
-	ram.Write(Word, addr+uint32(3*Word), 0x007f)
-	ram.Write(Word, addr+uint32(4*Word), 0x0a3c)
-	ram.Write(Word, addr+uint32(5*Word), 0x003f)
-	cpu.regs.PC = addr
-
-	for i := range 3 {
-		if err := cpu.Step(); err != nil {
-			t.Fatalf("step %d failed: %v", i, err)
-		}
-	}
-
-	expected := uint16(0x000d) // $2d, of which the five CCR bits stay
-	if cpu.regs.SR != expected {
-		t.Fatalf("unexpected CCR value: got %04x want %04x", cpu.regs.SR, expected)
-	}
-
-	cpu.regs.PC = 0x3000
-	cpu.regs.SR = 0
-	ram.Write(Long, XPrivViolation<<2, 0x4000)
-
-	privileged := assemble(t, "ORI #$700,SR")
-	for i, b := range privileged {
-		ram.Write(Byte, cpu.regs.PC+uint32(i), uint32(b))
-	}
-
-	if err := cpu.Step(); err != nil {
-		t.Fatalf("privileged ORI failed: %v", err)
-	}
-	if cpu.regs.PC != 0x4000 {
-		t.Fatalf("privilege violation should vector to handler, PC=%04x", cpu.regs.PC)
-	}
-}
-
 func TestMoveToSrAndCcr(t *testing.T) {
 	cpu, ram := newEnvironment(t)
 
@@ -552,27 +265,6 @@ func TestMoveToSrAndCcr(t *testing.T) {
 	expected := uint16(0x000f)
 	if cpu.regs.SR != expected {
 		t.Fatalf("MOVE to CCR should update low byte only, got %04x want %04x", cpu.regs.SR, expected)
-	}
-}
-
-func TestMoveToCcrFromMemoryReadsLowByteOfWord(t *testing.T) {
-	cpu, ram := newEnvironment(t)
-
-	cpu.regs.SR = srSupervisor | 0x0700
-	stackBase := cpu.regs.A[7]
-	ram.Write(Word, stackBase, 0x2714) // SR as saved by MOVE SR,-(A7): Z set
-
-	addr := cpu.regs.PC
-	ram.Write(Word, addr, 0x44df) // MOVE (A7)+,CCR
-
-	if err := cpu.Step(); err != nil {
-		t.Fatalf("MOVE (A7)+,CCR failed: %v", err)
-	}
-	if expected := uint16(srSupervisor | 0x0714); cpu.regs.SR != expected {
-		t.Fatalf("MOVE (A7)+,CCR should take the word's low byte, got %04x want %04x", cpu.regs.SR, expected)
-	}
-	if cpu.regs.A[7] != stackBase+uint32(Word) {
-		t.Fatalf("MOVE (A7)+,CCR should pop a word, SP=%04x want %04x", cpu.regs.A[7], stackBase+uint32(Word))
 	}
 }
 
@@ -621,23 +313,6 @@ func TestSrInstructionsSwitchToUspWhenSupervisorBitClears(t *testing.T) {
 				t.Fatalf("stopped=%v, want %v", cpu.stopped, tt.expectStop)
 			}
 		})
-	}
-}
-
-func TestMoveFromSr(t *testing.T) {
-	cpu, ram := newEnvironment(t)
-
-	cpu.regs.SR = 0xa7f0
-	code := assemble(t, "MOVE SR,D2")
-	for i, b := range code {
-		ram.Write(Byte, cpu.regs.PC+uint32(i), uint32(b))
-	}
-
-	if err := cpu.Step(); err != nil {
-		t.Fatalf("MOVE SR,D2 failed: %v", err)
-	}
-	if cpu.regs.D[2]&0xffff != 0xa7f0 {
-		t.Fatalf("MOVE SR,D2 should copy SR, got %08x", cpu.regs.D[2])
 	}
 }
 

@@ -11,19 +11,6 @@ func registerMoves(b *tableBuilder) {
 	b.add(moveq, 0x7000, 0xf100, 0, constantCycles(4))
 }
 
-const moveSourceEAMask = eaMaskDataRegister |
-	eaMaskAddressRegister |
-	eaMaskIndirect |
-	eaMaskPostIncrement |
-	eaMaskPreDecrement |
-	eaMaskDisplacement |
-	eaMaskIndex |
-	eaMaskAbsoluteShort |
-	eaMaskAbsoluteLong |
-	eaMaskImmediate |
-	eaMaskPCDisplacement |
-	eaMaskPCIndex
-
 func moveq(cpu *CPU) error {
 	value := uint32(int32(int8(cpu.regs.IR)))
 	*dx(cpu) = value
@@ -36,7 +23,7 @@ func registerMoveA(b *tableBuilder, base uint16, handler instruction, calc cycle
 	const dstMode = uint16(1)
 	for dstReg := range uint16(8) {
 		match := base | (dstReg << 9) | (dstMode << 6)
-		b.add(handler, match, 0xffc0, moveSourceEAMask, calc)
+		b.add(handler, match, 0xffc0, eaMaskAll, calc)
 	}
 }
 
@@ -54,7 +41,11 @@ func registerMove(b *tableBuilder, base uint16, calc cycleCalculator) {
 				continue
 			}
 			match := base | (dstReg << 9) | (dstMode << 6)
-			b.add(move, match, 0xffc0, moveSourceEAMask, calc)
+			mask := eaMaskAll
+			if base == 0x1000 { // no byte operations on An
+				mask &^= eaMaskAddressRegister
+			}
+			b.add(move, match, 0xffc0, mask, calc)
 		}
 	}
 }
@@ -359,10 +350,9 @@ func movepCycleCalculator(opcode uint16) uint32 {
 }
 
 func registerLeaPea(b *tableBuilder) {
-	const leaPeaAddressMask = eaMaskIndirect | eaMaskPostIncrement | eaMaskPreDecrement | eaMaskDisplacement | eaMaskIndex | eaMaskAbsoluteShort | eaMaskAbsoluteLong | eaMaskPCDisplacement | eaMaskPCIndex
 
-	b.add(lea, 0x41c0, 0xf1c0, leaPeaAddressMask, leaPeaCycleCalculator(0))
-	b.add(pea, 0x4840, 0xffc0, leaPeaAddressMask, leaPeaCycleCalculator(8))
+	b.add(lea, 0x41c0, 0xf1c0, eaMaskControl, leaPeaCycleCalculator(0))
+	b.add(pea, 0x4840, 0xffc0, eaMaskControl, leaPeaCycleCalculator(8))
 }
 
 func lea(cpu *CPU) error {

@@ -9,19 +9,14 @@ func register68010(b *tableBuilder) {
 	if b.model < M68010 {
 		return
 	}
-	const dataAlterableMask = eaMaskDataRegister | eaMaskIndirect | eaMaskPostIncrement |
-		eaMaskPreDecrement | eaMaskDisplacement | eaMaskIndex |
-		eaMaskAbsoluteShort | eaMaskAbsoluteLong
-	const memoryAlterableMask = dataAlterableMask &^ eaMaskDataRegister
-
 	// MC68010 User's Manual: MOVEC takes 10 cycles to a general register and
 	// 12 to a control register, RTD 16.
 	b.add(movec, 0x4e7a, 0xffff, 0, constantCycles(10))
 	b.add(movec, 0x4e7b, 0xffff, 0, constantCycles(12))
 	b.add(rtd, 0x4e74, 0xffff, 0, constantCycles(16))
-	b.add(moveFromCcr, 0x42c0, 0xffc0, dataAlterableMask, moveFromSrCycleCalculator())
+	b.add(moveFromCcr, 0x42c0, 0xffc0, eaMaskDataAlterable, moveFromSrCycleCalculator())
 	for size := range uint16(3) {
-		b.add(moves, 0x0e00|size<<6, 0xffc0, memoryAlterableMask, movesCycleCalculator())
+		b.add(moves, 0x0e00|size<<6, 0xffc0, eaMaskMemoryAlterable, movesCycleCalculator())
 	}
 }
 

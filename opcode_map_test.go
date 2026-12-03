@@ -1,11 +1,10 @@
 package m68kemu
 
-// This file decides which opcode words the MC68000 has, following the
+// This file decides which opcode words each model has, following the
 // operation code map and the effective-address categories of the M68000
-// Family Programmer's Reference Manual. opcodesFor drops every handler the
-// instruction registrations attached to a word outside that map, so such a
-// word raises the illegal-instruction exception (or line A/F) like on the
-// real CPU instead of running with an operand the instruction cannot take.
+// Family Programmer's Reference Manual. TestOpcodeTableMatchesMap holds the
+// dispatch tables to it: a word has a handler exactly if it is an opcode of
+// the model.
 
 // validFor reports whether op is a valid opcode word for model m.
 func validFor(m Model, op uint16) bool {
@@ -259,6 +258,59 @@ func valid68000Line4(op uint16) bool {
 		case size >= 2:
 			return specIn(op, specControl) // JSR, JMP
 		}
+	}
+	return false
+}
+
+// valid68020Addition reports whether op is one of the opcode words the
+// MC68020 adds to the MC68010 map.
+func valid68020Addition(op uint16) bool {
+	mode := (op >> 3) & 7
+	switch {
+	case op&0xfff8 == 0x4808, op&0xfff8 == 0x49c0: // LINK.L, EXTB.L
+		return true
+	case op&0xf1c0 == 0x4100: // CHK.L
+		return specIn(op, specData)
+	case op&0xff80 == 0x4c00: // MULx.L, DIVx.L
+		return specIn(op, specData)
+	case op&0xffc0 == 0x4a40 || op&0xffc0 == 0x4a80: // TST.W/L
+		return mode == 1 || specIn(op, specPCDisp|specPCIndex|specImm)
+	case op&0xff00 == 0x4a00 && (op>>6)&3 == 0: // TST.B
+		return specIn(op, specPCDisp|specPCIndex|specImm)
+	case op&0xff00 == 0x0c00 && (op>>6)&3 != 3: // CMPI
+		return specIn(op, specPCDisp|specPCIndex)
+	case op&0xf0ff == 0x50fa, op&0xf0ff == 0x50fb, op&0xf0ff == 0x50fc: // TRAPcc
+		return true
+	case op&0xf1f0 == 0x8140, op&0xf1f0 == 0x8180: // PACK, UNPK
+		return true
+	case op&0xf8c0 == 0xe8c0: // bit fields
+		if bitFieldReadOnly((op >> 8) & 7) {
+			return mode == 0 || specIn(op, specControl)
+		}
+		return mode == 0 || specIn(op, specControl&^(specPCDisp|specPCIndex))
+	case op == 0x0cfc || op == 0x0efc: // CAS2, before CAS whose pattern it matches
+		return true
+	case op&0xf9c0 == 0x08c0 && (op>>9)&3 != 0: // CAS
+		return specIn(op, specMemoryAlterable)
+	case op&0xf9c0 == 0x00c0 && (op>>9)&3 != 3: // CHK2, CMP2
+		return specIn(op, specControl)
+	case op&0xf000 == 0xf000: // coprocessor interface
+		return (op>>6)&7 <= 5
+	}
+	return false
+}
+
+// valid68020Only reports whether op is one of the opcode words only the
+// MC68020 decodes: CALLM, RTM, and BKPT, which it answers through an
+// MC68851.
+func valid68020Only(op uint16) bool {
+	switch {
+	case op&0xfff0 == 0x06c0: // RTM
+		return true
+	case op&0xfff8 == 0x4848: // BKPT
+		return true
+	case op&0xffc0 == 0x06c0: // CALLM
+		return specIn(op, specControl)
 	}
 	return false
 }

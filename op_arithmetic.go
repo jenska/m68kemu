@@ -1,88 +1,52 @@
 package m68kemu
 
 func registerArithmetic(b *tableBuilder) {
-	addSubEAMask := eaMaskDataRegister | eaMaskIndirect | eaMaskPostIncrement |
-		eaMaskPreDecrement | eaMaskDisplacement | eaMaskIndex |
-		eaMaskAbsoluteShort | eaMaskAbsoluteLong | eaMaskImmediate |
-		eaMaskPCDisplacement | eaMaskPCIndex
-	addSubWordLongEAMask := addSubEAMask | eaMaskAddressRegister
-	addSubAlterableMask := eaMaskDataRegister | eaMaskIndirect | eaMaskPostIncrement |
-		eaMaskPreDecrement | eaMaskDisplacement | eaMaskIndex |
-		eaMaskAbsoluteShort | eaMaskAbsoluteLong
-
-	// ADD.B <ea>,Dn
-	b.add(addSub, 0xd000, 0xf1c0, addSubEAMask, addCycleCalculator(0, false))
-
-	// ADD.W/L <ea>,Dn
-	for opmode := uint16(1); opmode <= 2; opmode++ {
-		match := uint16(0xd000) | (opmode << 6)
-		b.add(addSub, match, 0xf1c0, addSubWordLongEAMask, addCycleCalculator(opmode, false))
+	for _, base := range []uint16{0xd000, 0x9000} { // ADD, SUB
+		for opmode := range uint16(3) { // <ea>,Dn; An only for word and long
+			mask := eaMaskData
+			if opmode != 0 {
+				mask |= eaMaskAddressRegister
+			}
+			b.add(addSub, base|opmode<<6, 0xf1c0, mask, addCycleCalculator(opmode, false))
+		}
+		// Dn,<ea> needs a memory operand: the register forms are ADDX, SUBX.
+		for opmode := uint16(4); opmode <= 6; opmode++ {
+			b.add(addSub, base|opmode<<6, 0xf1c0, eaMaskMemoryAlterable, addCycleCalculator(opmode, true))
+		}
 	}
 
-	// ADD Dn,<ea>
-	for opmode := uint16(4); opmode <= 6; opmode++ {
-		match := uint16(0xd000) | (opmode << 6)
-		b.add(addSub, match, 0xf1c0, addSubAlterableMask, addCycleCalculator(opmode, true))
-	}
-
-	// SUB.B <ea>,Dn
-	b.add(addSub, 0x9000, 0xf1c0, addSubEAMask, addCycleCalculator(0, false))
-
-	// SUB.W/L <ea>,Dn
-	for opmode := uint16(1); opmode <= 2; opmode++ {
-		match := uint16(0x9000) | (opmode << 6)
-		b.add(addSub, match, 0xf1c0, addSubWordLongEAMask, addCycleCalculator(opmode, false))
-	}
-
-	// SUB Dn,<ea>
-	for opmode := uint16(4); opmode <= 6; opmode++ {
-		match := uint16(0x9000) | (opmode << 6)
-		b.add(addSub, match, 0xf1c0, addSubAlterableMask, addCycleCalculator(opmode, true))
-	}
-
-	addaSubaMask := eaMaskDataRegister | eaMaskAddressRegister | eaMaskIndirect | eaMaskPostIncrement |
-		eaMaskPreDecrement | eaMaskDisplacement | eaMaskIndex |
-		eaMaskAbsoluteShort | eaMaskAbsoluteLong | eaMaskPCDisplacement | eaMaskPCIndex | eaMaskImmediate
 	for opmode := uint16(3); opmode <= 7; opmode += 4 { // 3=word, 7=long
 		match := uint16(0xd000) | (opmode << 6)
-		b.add(adda, match, 0xf1c0, addaSubaMask, addaSubaCycleCalculator())
+		b.add(adda, match, 0xf1c0, eaMaskAll, addaSubaCycleCalculator())
 
 		match = uint16(0x9000) | (opmode << 6)
-		b.add(suba, match, 0xf1c0, addaSubaMask, addaSubaCycleCalculator())
+		b.add(suba, match, 0xf1c0, eaMaskAll, addaSubaCycleCalculator())
 	}
-
-	alterableMask := eaMaskDataRegister | eaMaskAddressRegister | eaMaskIndirect |
-		eaMaskPostIncrement | eaMaskPreDecrement | eaMaskDisplacement |
-		eaMaskIndex | eaMaskAbsoluteShort | eaMaskAbsoluteLong
 
 	for size := range uint16(3) {
-		b.add(addq, 0x5000|(size<<6), 0xf1c0, alterableMask, addqSubqCycleCalculator())
-		b.add(subq, 0x5100|(size<<6), 0xf1c0, alterableMask, addqSubqCycleCalculator())
+		mask := eaMaskAlterable
+		if size == 0 { // no byte operations on An
+			mask &^= eaMaskAddressRegister
+		}
+		b.add(addq, 0x5000|(size<<6), 0xf1c0, mask, addqSubqCycleCalculator())
+		b.add(subq, 0x5100|(size<<6), 0xf1c0, mask, addqSubqCycleCalculator())
 	}
 
-	divMulMask := eaMaskDataRegister | eaMaskIndirect | eaMaskPostIncrement |
-		eaMaskPreDecrement | eaMaskDisplacement | eaMaskIndex |
-		eaMaskAbsoluteShort | eaMaskAbsoluteLong | eaMaskPCDisplacement | eaMaskPCIndex |
-		eaMaskImmediate
 	// The table holds the source EA time; the handlers add the operand-dependent
 	// execution time.
-	b.add(divu, 0x80c0, 0xf1c0, divMulMask, wordSourceCycleCalculator())
-	b.add(divs, 0x81c0, 0xf1c0, divMulMask, wordSourceCycleCalculator())
-	b.add(mulu, 0xc0c0, 0xf1c0, divMulMask, wordSourceCycleCalculator())
-	b.add(muls, 0xc1c0, 0xf1c0, divMulMask, wordSourceCycleCalculator())
-
-	alterableNoAddr := eaMaskDataRegister | eaMaskIndirect | eaMaskPostIncrement |
-		eaMaskPreDecrement | eaMaskDisplacement | eaMaskIndex |
-		eaMaskAbsoluteShort | eaMaskAbsoluteLong
+	b.add(divu, 0x80c0, 0xf1c0, eaMaskData, wordSourceCycleCalculator())
+	b.add(divs, 0x81c0, 0xf1c0, eaMaskData, wordSourceCycleCalculator())
+	b.add(mulu, 0xc0c0, 0xf1c0, eaMaskData, wordSourceCycleCalculator())
+	b.add(muls, 0xc1c0, 0xf1c0, eaMaskData, wordSourceCycleCalculator())
 
 	for size := range uint16(3) {
-		b.add(addi, uint16(0x0600)|(size<<6), 0xffc0, alterableNoAddr, arithmeticImmediateCycleCalculator())
-		b.add(subi, uint16(0x0400)|(size<<6), 0xffc0, alterableNoAddr, arithmeticImmediateCycleCalculator())
+		b.add(addi, uint16(0x0600)|(size<<6), 0xffc0, eaMaskDataAlterable, arithmeticImmediateCycleCalculator())
+		b.add(subi, uint16(0x0400)|(size<<6), 0xffc0, eaMaskDataAlterable, arithmeticImmediateCycleCalculator())
 	}
 
 	for size := range uint16(3) {
 		match := uint16(0x4400) | (size << 6)
-		b.add(negInstruction, match, 0xffc0, alterableNoAddr, singleOperandCycleCalculator())
+		b.add(negInstruction, match, 0xffc0, eaMaskDataAlterable, singleOperandCycleCalculator())
 	}
 }
 
@@ -477,26 +441,23 @@ func negInstruction(cpu *CPU) error {
 }
 
 func registerCompare(b *tableBuilder) {
-	cmpEAMask := eaMaskDataRegister | eaMaskAddressRegister | eaMaskIndirect | eaMaskPostIncrement |
-		eaMaskPreDecrement | eaMaskDisplacement | eaMaskIndex |
-		eaMaskAbsoluteShort | eaMaskAbsoluteLong | eaMaskImmediate |
-		eaMaskPCDisplacement | eaMaskPCIndex
 
 	for opmode := uint16(0); opmode <= 2; opmode++ {
 		match := uint16(0xb000) | (opmode << 6)
-		b.add(cmpInstruction, match, 0xf1c0, cmpEAMask, cmpCycleCalculator(opmode))
+		mask := eaMaskAll
+		if opmode == 0 { // no byte operations on An
+			mask &^= eaMaskAddressRegister
+		}
+		b.add(cmpInstruction, match, 0xf1c0, mask, cmpCycleCalculator(opmode))
 	}
 	for _, opmode := range []uint16{3, 7} {
 		match := uint16(0xb000) | (opmode << 6)
-		b.add(cmpa, match, 0xf1c0, cmpEAMask, cmpaCycleCalculator())
+		b.add(cmpa, match, 0xf1c0, eaMaskAll, cmpaCycleCalculator())
 	}
 
-	cmpiMask := eaMaskDataRegister | eaMaskIndirect | eaMaskPostIncrement |
-		eaMaskPreDecrement | eaMaskDisplacement | eaMaskIndex |
-		eaMaskAbsoluteShort | eaMaskAbsoluteLong
 	for size := range uint16(3) {
 		match := uint16(0x0c00) | (size << 6)
-		b.add(cmpi, match, 0xffc0, cmpiMask, cmpiCycleCalculator())
+		b.add(cmpi, match, 0xffc0, eaMaskDataAlterable, cmpiCycleCalculator())
 	}
 
 	for size := range uint16(3) {
@@ -743,17 +704,7 @@ func extendOperands(cpu *CPU, size Size) (extendOperand, extendOperand, error) {
 
 func registerExtendInstruction(b *tableBuilder, op instruction, base uint16, calc cycleCalculator) {
 	for size := range uint16(3) {
-		for dst := range uint16(8) {
-			for src := range uint16(8) {
-				for mode := uint16(0); mode <= 1; mode++ {
-					opcode := base | (dst << 9) | (size << 6) | (mode << 3) | src
-					b.set.handlers[opcode] = op
-					if calc != nil {
-						b.set.cycles[opcode] = calc(opcode)
-					}
-				}
-			}
-		}
+		b.add(op, base|size<<6, 0xf1f0, 0, calc)
 	}
 }
 
@@ -990,16 +941,17 @@ func nbcdCycleCalculator(opcode uint16) uint32 {
 }
 
 func registerClrTst(b *tableBuilder) {
-	alterableNoAddr := eaMaskDataRegister | eaMaskIndirect | eaMaskPostIncrement |
-		eaMaskPreDecrement | eaMaskDisplacement | eaMaskIndex |
-		eaMaskAbsoluteShort | eaMaskAbsoluteLong
 
+	tstMask := eaMaskDataAlterable
+	if b.model >= M68020 {
+		tstMask = eaMaskData
+	}
 	for size := range uint16(3) {
 		match := uint16(0x4200) | (size << 6)
-		b.add(clr, match, 0xffc0, alterableNoAddr, singleOperandCycleCalculator())
+		b.add(clr, match, 0xffc0, eaMaskDataAlterable, singleOperandCycleCalculator())
 
 		match = uint16(0x4a00) | (size << 6)
-		b.add(tst, match, 0xffc0, alterableNoAddr|eaMaskPCDisplacement|eaMaskPCIndex|eaMaskImmediate, tstCycleCalculator())
+		b.add(tst, match, 0xffc0, tstMask, tstCycleCalculator())
 	}
 }
 

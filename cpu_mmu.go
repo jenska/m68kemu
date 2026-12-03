@@ -612,7 +612,7 @@ func (cpu *CPU) mmuAddress() (address uint32, ok bool, err error) {
 // mmuControlAlterable reports whether the effective address of an MMU
 // instruction uses a control alterable addressing mode.
 func mmuControlAlterable(op uint16) bool {
-	return specIn(op, specControl&^(specPCDisp|specPCIndex))
+	return validEA(op, eaMaskControlAlterable)
 }
 
 // mmu040Instruction runs the MC68040's MMU instructions, which take their

@@ -174,13 +174,12 @@ func sccCycleCalculator() cycleCalculator {
 
 // Jump and link-related instructions.
 func registerJumpLink(b *tableBuilder) {
-	const controlAlterableMask = eaMaskIndirect | eaMaskDisplacement | eaMaskIndex | eaMaskAbsoluteShort | eaMaskAbsoluteLong | eaMaskPCDisplacement | eaMaskPCIndex
 
-	b.add(jmp, 0x4ec0, 0xffc0, controlAlterableMask, jmpCycleCalculator())
+	b.add(jmp, 0x4ec0, 0xffc0, eaMaskControl, jmpCycleCalculator())
 	b.add(linkInstruction, 0x4e50, 0xfff8, 0, constantCycles(16))
 	b.add(unlkInstruction, 0x4e58, 0xfff8, 0, constantCycles(12))
 	registerMoveUsp(b)
-	b.add(chkInstruction, 0x4180, 0xf1c0, chkEAMask, chkCycleCalculator())
+	b.add(chkInstruction, 0x4180, 0xf1c0, eaMaskData, chkCycleCalculator())
 }
 
 func jmp(cpu *CPU) error {
@@ -202,14 +201,8 @@ func jmpCycleCalculator() cycleCalculator {
 }
 
 func registerMoveUsp(b *tableBuilder) {
-	for reg := range uint16(8) {
-		toUSP := uint16(0x4e60) | reg
-		fromUSP := uint16(0x4e68) | reg
-		b.set.handlers[toUSP] = moveToUsp
-		b.set.cycles[toUSP] = 4
-		b.set.handlers[fromUSP] = moveFromUsp
-		b.set.cycles[fromUSP] = 4
-	}
+	b.add(moveToUsp, 0x4e60, 0xfff8, 0, constantCycles(4))
+	b.add(moveFromUsp, 0x4e68, 0xfff8, 0, constantCycles(4))
 }
 
 func moveToUsp(cpu *CPU) error {
@@ -257,17 +250,6 @@ func unlkInstruction(cpu *CPU) error {
 	return nil
 }
 
-const chkEAMask = eaMaskDataRegister | eaMaskImmediate |
-	eaMaskIndirect |
-	eaMaskPostIncrement |
-	eaMaskPreDecrement |
-	eaMaskDisplacement |
-	eaMaskIndex |
-	eaMaskAbsoluteShort |
-	eaMaskAbsoluteLong |
-	eaMaskPCDisplacement |
-	eaMaskPCIndex
-
 func chkInstruction(cpu *CPU) error {
 	src, err := cpu.resolveSrcEA(Word)
 	if err != nil {
@@ -314,9 +296,8 @@ func chkExceptionCycles(opcode uint16) uint32 {
 
 // Subroutine control flow: JSR/RTS
 func registerSubroutine(b *tableBuilder) {
-	const controlAlterableMask = eaMaskIndirect | eaMaskDisplacement | eaMaskIndex | eaMaskAbsoluteShort | eaMaskAbsoluteLong | eaMaskPCDisplacement | eaMaskPCIndex
 
-	b.add(jsr, 0x4e80, 0xffc0, controlAlterableMask, jsrCycleCalculator())
+	b.add(jsr, 0x4e80, 0xffc0, eaMaskControl, jsrCycleCalculator())
 	b.add(rts, 0x4e75, 0xffff, 0, constantCycles(16))
 }
 

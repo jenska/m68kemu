@@ -181,7 +181,8 @@ Atari ST. None of them is scheduled yet.
 
 ## Testing Across Models
 
-* Each model gets its own opcode-validity table (`validFor(model, op)`).
+* Each model has its own opcode map (`validFor(model, op)` in the tests), and
+  `TestOpcodeTableMatchesMap` holds the dispatch tables to it.
 * Instruction and timing tests become table-driven over the models where the
   behaviour is shared.
 * Two CPUs of different models can run side by side in one process. That makes

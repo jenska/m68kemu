@@ -25,20 +25,6 @@ type ContainsDevice interface {
 	Contains(address uint32) bool
 }
 
-// deviceContains reports whether dev answers for address, using Contains when
-// the device provides it and otherwise its AddressRange compared under mask.
-func deviceContains(dev Device, address, mask uint32) bool {
-	if c, ok := dev.(ContainsDevice); ok {
-		return c.Contains(address)
-	}
-	if r, ok := dev.(AddressRangeDevice); ok {
-		a := address & mask
-		start, end := r.AddressRange()
-		return a >= start&mask && a <= end&mask
-	}
-	return false
-}
-
 // addressMasker is implemented by devices that compare addresses themselves
 // and must know how many address bits the bus decodes.
 type addressMasker interface {
@@ -67,21 +53,15 @@ type Bus struct {
 	waitStates uint32
 	waitHook   func(states uint32)
 	// cpu is the CPU the bus serves; NewCPU sets it.
-	cpu          *CPU
-	singleDevice Device
-	singleRAM    *RAM
-	// fastLow and fastHigh hold the memory the CPU reads and writes
-	// directly, per 64 KB page, laid out like low and high (see bus_fastmem.go).
-	fastLow             fastTable
-	fastHigh            [256]*fastTable
+	cpu                 *CPU
 	hasWaitStateDevices bool
 	// hasFunctionCodeDevices is set while a device on the bus implements
 	// FunctionCodeDevice, so ReadFC and WriteFC look for it.
 	hasFunctionCodeDevices bool
 	hasPageMap             bool
-	// low holds the device ranges of the 64 KB pages of the first 16 MB,
-	// all a 24-bit bus decodes. high extends the map to 32 bits: the top
-	// address byte selects a pageTable, allocated only where devices sit.
+	// low holds the 64 KB pages of the first 16 MB, all a 24-bit bus
+	// decodes. high extends the map to 32 bits: the top address byte selects
+	// a pageTable, allocated only where devices sit.
 	low  pageTable
 	high [256]*pageTable
 	// scanList holds every device in lookup order, each paired with its
@@ -111,7 +91,18 @@ type mappedWaitStateDevice struct {
 	waitStateDevice WaitStateDevice
 }
 
-type pageTable [256][]pageRange
+// page is the address decoding of one 64 KB page: its device ranges,
+// sorted, and the memory in it the CPU reads and writes directly (see
+// bus_fastmem.go).
+type page struct {
+	ranges []pageRange
+	fast   fastPage
+}
+
+type pageTable [256]page
+
+// noPage is the page of an unmapped top address byte.
+var noPage page
 
 type pageRange struct {
 	start  uint32
@@ -169,79 +160,71 @@ func (b *Bus) Reset() {
 // mapping checks. It has no function code: a FunctionCodeDevice gets it
 // through Read (see ReadFC).
 func (b *Bus) Read(s Size, address uint32) (uint32, error) {
-	return b.read(s, address, 0, false)
-}
-
-// read is Read and ReadFC: withFC passes fc to a FunctionCodeDevice.
-func (b *Bus) read(s Size, address uint32, fc FunctionCode, withFC bool) (uint32, error) {
-	address &= b.mask
-
-	if err := b.validateAlignment(address, s); err != nil {
-		return 0, err
-	}
-
-	if s == Long {
-		high, err := b.readCycle(Word, address, fc, withFC)
-		if err != nil {
-			return 0, err
-		}
-		low, err := b.readCycle(Word, (address+uint32(Word))&b.mask, fc, withFC)
-		if err != nil {
-			return 0, err
-		}
-		return (high << 16) | low, nil
-	}
-
-	return b.readCycle(s, address, fc, withFC)
+	return b.access(busRead, s, address, 0, 0, false)
 }
 
 // Peek reads from the mapped device without charging wait states. Devices may
 // use this for debugger-friendly, side-effect-free inspection.
 func (b *Bus) Peek(s Size, address uint32) (uint32, error) {
-	address &= b.mask
-
-	if err := b.validateAlignment(address, s); err != nil {
-		return 0, err
-	}
-
-	if s == Long {
-		high, err := b.peekCycle(Word, address)
-		if err != nil {
-			return 0, err
-		}
-		low, err := b.peekCycle(Word, (address+uint32(Word))&b.mask)
-		if err != nil {
-			return 0, err
-		}
-		return (high << 16) | low, nil
-	}
-
-	return b.peekCycle(s, address)
+	return b.access(busPeek, s, address, 0, 0, false)
 }
 
 // Write forwards a write to the mapped device after performing alignment and
 // mapping checks. It has no function code: a FunctionCodeDevice gets it
 // through Write (see WriteFC).
 func (b *Bus) Write(s Size, address uint32, value uint32) error {
-	return b.write(s, address, value, 0, false)
+	_, err := b.access(busWrite, s, address, value, 0, false)
+	return err
 }
 
-// write is Write and WriteFC: withFC passes fc to a FunctionCodeDevice.
-func (b *Bus) write(s Size, address uint32, value uint32, fc FunctionCode, withFC bool) error {
+type busAccess uint8
+
+const (
+	busRead busAccess = iota
+	busWrite
+	busPeek
+)
+
+// access is Read, Write, Peek and their FC forms: withFC passes fc to a
+// FunctionCodeDevice. A long access is two word cycles.
+func (b *Bus) access(kind busAccess, s Size, address, value uint32, fc FunctionCode, withFC bool) (uint32, error) {
 	address &= b.mask
-
-	if err := b.validateAlignment(address, s); err != nil {
-		return err
+	if s != Byte && address&1 != 0 {
+		return 0, AddressError(address)
 	}
-
-	if s == Long {
-		if err := b.writeCycle(Word, address, value>>16, fc, withFC); err != nil {
-			return err
-		}
-		return b.writeCycle(Word, (address+uint32(Word))&b.mask, value, fc, withFC)
+	if s != Long {
+		return b.cycle(kind, s, address, value, fc, withFC)
 	}
+	high, err := b.cycle(kind, Word, address, value>>16, fc, withFC)
+	if err != nil {
+		return 0, err
+	}
+	low, err := b.cycle(kind, Word, (address+uint32(Word))&b.mask, value, fc, withFC)
+	if err != nil {
+		return 0, err
+	}
+	return high<<16 | low, nil
+}
 
-	return b.writeCycle(s, address, value, fc, withFC)
+func (b *Bus) cycle(kind busAccess, s Size, address, value uint32, fc FunctionCode, withFC bool) (uint32, error) {
+	dev := b.findDevice(address)
+	if dev == nil {
+		return 0, BusError(address)
+	}
+	if kind == busPeek {
+		return peekDevice(dev, s, address)
+	}
+	b.wait(s, address, dev)
+	fd, hasFC := dev.(FunctionCodeDevice)
+	switch {
+	case kind == busRead && withFC && hasFC:
+		return fd.ReadFC(fc, s, address)
+	case kind == busRead:
+		return dev.Read(s, address)
+	case withFC && hasFC:
+		return 0, fd.WriteFC(fc, s, address, value)
+	}
+	return 0, dev.Write(s, address, value)
 }
 
 func (b *Bus) wait(size Size, address uint32, dev Device) {
@@ -261,48 +244,7 @@ func (b *Bus) wait(size Size, address uint32, dev Device) {
 	}
 }
 
-func (b *Bus) readCycle(s Size, address uint32, fc FunctionCode, withFC bool) (uint32, error) {
-	dev := b.deviceForAddress(address)
-	if dev == nil {
-		return 0, BusError(address)
-	}
-
-	b.wait(s, address, dev)
-	if withFC {
-		if fd, ok := dev.(FunctionCodeDevice); ok {
-			return fd.ReadFC(fc, s, address)
-		}
-	}
-	return dev.Read(s, address)
-}
-
-func (b *Bus) peekCycle(s Size, address uint32) (uint32, error) {
-	dev := b.deviceForAddress(address)
-	if dev == nil {
-		return 0, BusError(address)
-	}
-
-	return peekDevice(dev, s, address)
-}
-
-func (b *Bus) writeCycle(s Size, address uint32, value uint32, fc FunctionCode, withFC bool) error {
-	dev := b.deviceForAddress(address)
-	if dev == nil {
-		return BusError(address)
-	}
-
-	b.wait(s, address, dev)
-	if withFC {
-		if fd, ok := dev.(FunctionCodeDevice); ok {
-			return fd.WriteFC(fc, s, address, value)
-		}
-	}
-	return dev.Write(s, address, value)
-}
-
 func (b *Bus) refreshTopology() {
-	b.singleDevice = nil
-	b.singleRAM = nil
 	b.hasWaitStateDevices = false
 	b.hasFunctionCodeDevices = false
 	b.hasPageMap = false
@@ -312,13 +254,6 @@ func (b *Bus) refreshTopology() {
 	b.rangedCount = 0
 	var unranged []scanEntry
 	spans := make(map[Device]memorySpan)
-
-	if len(b.devices) == 1 {
-		b.singleDevice = b.devices[0]
-		if ram, ok := b.singleDevice.(*RAM); ok {
-			b.singleRAM = ram
-		}
-	}
 
 	for _, dev := range b.devices {
 		if m, ok := dev.(addressMasker); ok {
@@ -399,7 +334,7 @@ func (b *Bus) findDevice(address uint32) Device {
 	scan := b.scanList[b.rangedCount:]
 	if b.hasPageMap {
 		// Read, Peek and Write have masked the address already.
-		if r := findInRanges(b.pageRanges(address), address); r != nil {
+		if r := findInRanges(b.pageFor(address).ranges, address); r != nil {
 			if r.contains == nil || r.contains(address) {
 				return r.device
 			}
@@ -415,31 +350,6 @@ func (b *Bus) findDevice(address uint32) Device {
 		}
 	}
 
-	return nil
-}
-
-func (b *Bus) deviceForAddress(address uint32) Device {
-	if ram := b.singleRAM; ram != nil {
-		if ram.Contains(address) {
-			return ram
-		}
-		return nil
-	}
-
-	if dev := b.singleDevice; dev != nil {
-		if deviceContains(dev, address, b.mask) {
-			return dev
-		}
-		return nil
-	}
-
-	return b.findDevice(address)
-}
-
-func (b *Bus) validateAlignment(address uint32, s Size) error {
-	if (s == Word || s == Long) && address&1 != 0 {
-		return AddressError(address)
-	}
 	return nil
 }
 
@@ -529,7 +439,7 @@ func (b *Bus) addPageRange(page, start, end uint32, dev Device, contains func(ui
 		}
 		table = b.high[top]
 	}
-	existing := table[page&0xff]
+	existing := table[page&0xff].ranges
 	uncovered := make([]pageRange, 0, 1)
 	cursor := start
 	for _, current := range existing {
@@ -573,23 +483,22 @@ func (b *Bus) addPageRange(page, start, end uint32, dev Device, contains func(ui
 	}
 	merged = append(merged, existing[i:]...)
 	merged = append(merged, uncovered[j:]...)
-	table[page&0xff] = merged
+	table[page&0xff].ranges = merged
 }
 
-// pageRanges returns the device ranges of the page that holds the masked
-// address. The uint8 indexes keep the lookups free of bounds checks.
-func (b *Bus) pageRanges(address uint32) []pageRange {
+// pageFor returns the page that holds the masked address. The uint8 indexes
+// keep the lookups free of bounds checks.
+func (b *Bus) pageFor(address uint32) *page {
 	if top := uint8(address >> 24); top != 0 {
 		if table := b.high[top]; table != nil {
-			return table[uint8(address>>16)]
+			return &table[uint8(address>>16)]
 		}
-		return nil
+		return &noPage
 	}
-	return b.low[uint8(address>>16)]
+	return &b.low[uint8(address>>16)]
 }
 
-// findInRanges returns the range of a page that holds address. It is kept
-// separate from pageRanges so both stay small enough to inline.
+// findInRanges returns the range of a page that holds address.
 func findInRanges(ranges []pageRange, address uint32) *pageRange {
 	lo, hi := 0, len(ranges)
 	for lo < hi {

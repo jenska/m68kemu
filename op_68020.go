@@ -9,15 +9,6 @@ func register68020(b *tableBuilder) {
 	if b.model < M68020 {
 		return
 	}
-	const (
-		dataMask = eaMaskDataRegister | eaMaskIndirect | eaMaskPostIncrement | eaMaskPreDecrement |
-			eaMaskDisplacement | eaMaskIndex | eaMaskAbsoluteShort | eaMaskAbsoluteLong |
-			eaMaskImmediate | eaMaskPCDisplacement | eaMaskPCIndex
-		controlMask          = eaMaskIndirect | eaMaskDisplacement | eaMaskIndex | eaMaskAbsoluteShort | eaMaskAbsoluteLong | eaMaskPCDisplacement | eaMaskPCIndex
-		controlAlterableMask = controlMask &^ (eaMaskPCDisplacement | eaMaskPCIndex)
-		memoryAlterableMask  = controlAlterableMask | eaMaskPostIncrement | eaMaskPreDecrement
-	)
-
 	// Bcc, BRA and BSR with an 8-bit displacement of $FF, which selects a
 	// 32-bit displacement; registerBranches filled these slots with branch.
 	b.replace(branchLong, 0x60ff, 0xf0ff, 0, constantCycles(8))
@@ -25,13 +16,13 @@ func register68020(b *tableBuilder) {
 	b.add(extb, 0x49c0, 0xfff8, 0, constantCycles(4))
 	if b.model == M68020 {
 		// RTM takes the CALLM slots with the Dn and An modes.
-		b.add(callm, 0x06c0, 0xffc0, controlMask, constantCycles(28))
+		b.add(callm, 0x06c0, 0xffc0, eaMaskControl, constantCycles(28))
 		b.add(rtm, 0x06c0, 0xfff0, 0, constantCycles(18))
 		b.add(bkpt, 0x4848, 0xfff8, 0, constantCycles(10))
 	}
-	b.add(chkLong, 0x4100, 0xf1c0, dataMask, constantCycles(10))
-	b.add(mulLong, 0x4c00, 0xffc0, dataMask, constantCycles(44))
-	b.add(divLong, 0x4c40, 0xffc0, dataMask, constantCycles(84))
+	b.add(chkLong, 0x4100, 0xf1c0, eaMaskData, constantCycles(10))
+	b.add(mulLong, 0x4c00, 0xffc0, eaMaskData, constantCycles(44))
+	b.add(divLong, 0x4c40, 0xffc0, eaMaskData, constantCycles(84))
 
 	// TST.W/L An, and TST and CMPI with PC-relative operands.
 	b.add(tst, 0x4a48, 0xfff8, 0, tstCycleCalculator())
@@ -47,22 +38,20 @@ func register68020(b *tableBuilder) {
 	}
 
 	for _, m := range []uint16{0, 8} { // Dx,Dy and -(Ax),-(Ay)
-		// OR Dn,<ea> fills these slots with register operands the
-		// MC68000 does not have.
-		b.replace(pack, 0x8140|m, 0xf1f8, 0, constantCycles(6))
-		b.replace(unpk, 0x8180|m, 0xf1f8, 0, constantCycles(8))
+		b.add(pack, 0x8140|m, 0xf1f8, 0, constantCycles(6))
+		b.add(unpk, 0x8180|m, 0xf1f8, 0, constantCycles(8))
 	}
 
 	for op := range uint16(8) {
-		mask := uint16(eaMaskDataRegister | controlAlterableMask)
+		mask := uint16(eaMaskDataRegister | eaMaskControlAlterable)
 		if bitFieldReadOnly(op) {
-			mask = eaMaskDataRegister | controlMask
+			mask = eaMaskDataRegister | eaMaskControl
 		}
 		b.add(bitField, 0xe8c0|op<<8, 0xffc0, mask, constantCycles(12))
 	}
 
 	for size := uint16(1); size <= 3; size++ {
-		b.add(cas, 0x08c0|size<<9, 0xffc0, memoryAlterableMask, constantCycles(16))
+		b.add(cas, 0x08c0|size<<9, 0xffc0, eaMaskMemoryAlterable, constantCycles(16))
 	}
 	b.add(cas2, 0x0cfc, 0xffff, 0, constantCycles(24))
 	// F-line: the coprocessor interface. Types 6 and 7 are undefined.
@@ -71,61 +60,8 @@ func register68020(b *tableBuilder) {
 	}
 	b.add(cas2, 0x0efc, 0xffff, 0, constantCycles(24))
 	for size := range uint16(3) {
-		b.add(chk2, 0x00c0|size<<9, 0xffc0, controlMask, constantCycles(18))
+		b.add(chk2, 0x00c0|size<<9, 0xffc0, eaMaskControl, constantCycles(18))
 	}
-}
-
-// valid68020Addition reports whether op is one of the opcode words the
-// MC68020 adds to the MC68010 map.
-func valid68020Addition(op uint16) bool {
-	mode := (op >> 3) & 7
-	switch {
-	case op&0xfff8 == 0x4808, op&0xfff8 == 0x49c0: // LINK.L, EXTB.L
-		return true
-	case op&0xf1c0 == 0x4100: // CHK.L
-		return specIn(op, specData)
-	case op&0xff80 == 0x4c00: // MULx.L, DIVx.L
-		return specIn(op, specData)
-	case op&0xffc0 == 0x4a40 || op&0xffc0 == 0x4a80: // TST.W/L
-		return mode == 1 || specIn(op, specPCDisp|specPCIndex|specImm)
-	case op&0xff00 == 0x4a00 && (op>>6)&3 == 0: // TST.B
-		return specIn(op, specPCDisp|specPCIndex|specImm)
-	case op&0xff00 == 0x0c00 && (op>>6)&3 != 3: // CMPI
-		return specIn(op, specPCDisp|specPCIndex)
-	case op&0xf0ff == 0x50fa, op&0xf0ff == 0x50fb, op&0xf0ff == 0x50fc: // TRAPcc
-		return true
-	case op&0xf1f0 == 0x8140, op&0xf1f0 == 0x8180: // PACK, UNPK
-		return true
-	case op&0xf8c0 == 0xe8c0: // bit fields
-		if bitFieldReadOnly((op >> 8) & 7) {
-			return mode == 0 || specIn(op, specControl)
-		}
-		return mode == 0 || specIn(op, specControl&^(specPCDisp|specPCIndex))
-	case op == 0x0cfc || op == 0x0efc: // CAS2, before CAS whose pattern it matches
-		return true
-	case op&0xf9c0 == 0x08c0 && (op>>9)&3 != 0: // CAS
-		return specIn(op, specMemoryAlterable)
-	case op&0xf9c0 == 0x00c0 && (op>>9)&3 != 3: // CHK2, CMP2
-		return specIn(op, specControl)
-	case op&0xf000 == 0xf000: // coprocessor interface
-		return (op>>6)&7 <= 5
-	}
-	return false
-}
-
-// valid68020Only reports whether op is one of the opcode words only the
-// MC68020 decodes: CALLM, RTM, and BKPT, which it answers through an
-// MC68851.
-func valid68020Only(op uint16) bool {
-	switch {
-	case op&0xfff0 == 0x06c0: // RTM
-		return true
-	case op&0xfff8 == 0x4848: // BKPT
-		return true
-	case op&0xffc0 == 0x06c0: // CALLM
-		return specIn(op, specControl)
-	}
-	return false
 }
 
 // branchLong is Bcc, BRA and BSR with a 32-bit displacement. It has its own

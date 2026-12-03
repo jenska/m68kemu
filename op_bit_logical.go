@@ -1,82 +1,39 @@
 package m68kemu
 
 func registerLogical(b *tableBuilder) {
-	logicalSourceMask := eaMaskDataRegister | eaMaskIndirect | eaMaskPostIncrement |
-		eaMaskPreDecrement | eaMaskDisplacement | eaMaskIndex |
-		eaMaskAbsoluteShort | eaMaskAbsoluteLong | eaMaskPCDisplacement | eaMaskPCIndex |
-		eaMaskImmediate
-	logicalDestinationMask := eaMaskDataRegister | eaMaskIndirect | eaMaskPostIncrement |
-		eaMaskPreDecrement | eaMaskDisplacement | eaMaskIndex |
-		eaMaskAbsoluteShort | eaMaskAbsoluteLong
-
-	// AND <ea>,Dn
-	for opmode := uint16(0); opmode <= 2; opmode++ {
-		match := uint16(0xc000) | (opmode << 6)
-		registerLogicalInstruction(b, andOr, match, 0xf1c0, logicalSourceMask, logicalCycleCalculator(opmode, false))
-	}
-
-	// AND Dn,<ea>
-	for opmode := uint16(4); opmode <= 6; opmode++ {
-		match := uint16(0xc000) | (opmode << 6)
-		registerLogicalInstruction(b, andOr, match, 0xf1c0, logicalDestinationMask, logicalCycleCalculator(opmode, true))
-	}
-
-	// OR <ea>,Dn
-	for opmode := uint16(0); opmode <= 2; opmode++ {
-		match := uint16(0x8000) | (opmode << 6)
-		registerLogicalInstruction(b, andOr, match, 0xf1c0, logicalSourceMask, logicalCycleCalculator(opmode, false))
-	}
-
-	// OR Dn,<ea>
-	for opmode := uint16(4); opmode <= 6; opmode++ {
-		match := uint16(0x8000) | (opmode << 6)
-		registerLogicalInstruction(b, andOr, match, 0xf1c0, logicalDestinationMask, logicalCycleCalculator(opmode, true))
+	for _, base := range []uint16{0xc000, 0x8000} { // AND, OR
+		for opmode := range uint16(3) { // <ea>,Dn
+			b.add(andOr, base|opmode<<6, 0xf1c0, eaMaskData, logicalCycleCalculator(opmode, false))
+		}
+		// Dn,<ea> needs a memory operand: the register forms are ABCD,
+		// SBCD, EXG, PACK and UNPK.
+		for opmode := uint16(4); opmode <= 6; opmode++ {
+			b.add(andOr, base|opmode<<6, 0xf1c0, eaMaskMemoryAlterable, logicalCycleCalculator(opmode, true))
+		}
 	}
 
 	// EOR Dn,<ea>
 	for size := range uint16(3) {
 		match := uint16(0xb100) | (size << 6)
-		registerLogicalInstruction(b, eorInstruction, match, 0xf1c0, logicalDestinationMask, logicalCycleCalculator(size, true))
+		b.add(eorInstruction, match, 0xf1c0, eaMaskMemoryAlterable|eaMaskDataRegister, logicalCycleCalculator(size, true))
 	}
 
 	// Immediate logical operations.
-	immediateMask := eaMaskDataRegister | eaMaskIndirect | eaMaskPostIncrement |
-		eaMaskPreDecrement | eaMaskDisplacement | eaMaskIndex |
-		eaMaskAbsoluteShort | eaMaskAbsoluteLong
 	for size := range uint16(3) {
-		b.add(oriImmediate, uint16(0x0000)|(size<<6), 0xffc0, immediateMask, logicalImmediateCycleCalculator())
-		b.add(andiImmediate, uint16(0x0200)|(size<<6), 0xffc0, immediateMask, logicalImmediateCycleCalculator())
-		b.add(eoriImmediate, uint16(0x0a00)|(size<<6), 0xffc0, immediateMask, logicalImmediateCycleCalculator())
+		b.add(oriImmediate, uint16(0x0000)|(size<<6), 0xffc0, eaMaskDataAlterable, logicalImmediateCycleCalculator())
+		b.add(andiImmediate, uint16(0x0200)|(size<<6), 0xffc0, eaMaskDataAlterable, logicalImmediateCycleCalculator())
+		b.add(eoriImmediate, uint16(0x0a00)|(size<<6), 0xffc0, eaMaskDataAlterable, logicalImmediateCycleCalculator())
 	}
 
 	// NOT <ea>
-	notMask := eaMaskDataRegister | eaMaskIndirect | eaMaskPostIncrement | eaMaskPreDecrement |
-		eaMaskDisplacement | eaMaskIndex | eaMaskAbsoluteShort | eaMaskAbsoluteLong
 	for size := range uint16(3) {
 		match := uint16(0x4600) | (size << 6)
-		b.add(notInstruction, match, 0xffc0, notMask, singleOperandCycleCalculator())
+		b.add(notInstruction, match, 0xffc0, eaMaskDataAlterable, singleOperandCycleCalculator())
 	}
 }
 
 // registerLogicalInstruction behaves like tableBuilder.add but skips opcode slots that
 // are already reserved by other instructions (for example, ABCD).
-func registerLogicalInstruction(b *tableBuilder, ins instruction, match, mask uint16, eaMask uint16, calc cycleCalculator) {
-	for value := uint16(0); ; {
-		index := match | value
-		// Skip the slots reserved for ABCD and those already taken.
-		if index&0xf1f8 != 0xc100 && validEA(index, eaMask) && b.set.handlers[index] == nil {
-			b.set.handlers[index] = ins
-			if calc != nil {
-				b.set.cycles[index] = calc(index)
-			}
-		}
-
-		value = ((value | mask) + 1) & ^mask
-		if value == 0 {
-			break
-		}
-	}
-}
 
 // logicalCycleCalculator times AND/OR <ea>,Dn and AND/OR/EOR Dn,<ea>
 // (table 8-4).
@@ -211,25 +168,17 @@ func notInstruction(cpu *CPU) error {
 }
 
 func registerBitOps(b *tableBuilder) {
-	// Valid bit-instruction destinations include data registers plus the memory
-	// forms this emulator supports, including PC-relative operands.
-	bitOperandMask := eaMaskDataRegister | eaMaskIndirect | eaMaskPostIncrement |
-		eaMaskPreDecrement | eaMaskDisplacement | eaMaskIndex |
-		eaMaskAbsoluteShort | eaMaskAbsoluteLong |
-		eaMaskPCDisplacement | eaMaskPCIndex
-
 	// Dynamic bit number (from Dx) uses opcodes with bit 11 clear and op type
-	// in bits 8-6. BTST Dn,#<data> tests an immediate; opcodesFor
-	// drops the immediate and PC-relative slots of BCHG/BCLR/BSET.
+	// in bits 8-6, static (immediate) ones bit 11 set. BTST reads any data
+	// operand but an immediate one, except that BTST Dn,#<data> tests an
+	// immediate; BCHG, BCLR and BSET need a data alterable operand.
 	for op := range uint16(4) {
-		match := uint16(0x0100) | ((op + 4) << 6)
-		b.add(bitDynamic, match, 0xf1c0, bitOperandMask|eaMaskImmediate, bitCycleCalculator(false, op))
-	}
-
-	// Static bit number (immediate) uses opcodes with bit 11 set and op type in bits 8-6.
-	for op := range uint16(4) {
-		match := uint16(0x0800) | (op << 6)
-		b.add(bitImmediate, match, 0xffc0, bitOperandMask, bitCycleCalculator(true, op))
+		mask, dynamic := eaMaskDataAlterable, eaMaskDataAlterable
+		if op == 0 { // BTST
+			mask, dynamic = eaMaskData&^eaMaskImmediate, eaMaskData
+		}
+		b.add(bitDynamic, 0x0100|((op+4)<<6), 0xf1c0, dynamic, bitCycleCalculator(false, op))
+		b.add(bitImmediate, 0x0800|(op<<6), 0xffc0, mask, bitCycleCalculator(true, op))
 	}
 }
 
@@ -326,9 +275,7 @@ func registerShiftRotate(b *tableBuilder) {
 	}
 	// Memory forms: size field 11, bit 11 clear (the 68020 bit-field
 	// instructions use the rest), and a memory alterable operand.
-	const memoryAlterable = eaMaskIndirect | eaMaskPostIncrement | eaMaskPreDecrement |
-		eaMaskDisplacement | eaMaskIndex | eaMaskAbsoluteShort | eaMaskAbsoluteLong
-	b.add(shiftRotate, 0xe0c0, 0xf8c0, memoryAlterable, shiftRotateCycleCalculator)
+	b.add(shiftRotate, 0xe0c0, 0xf8c0, eaMaskMemoryAlterable, shiftRotateCycleCalculator)
 }
 
 func shiftRotate(cpu *CPU) error {

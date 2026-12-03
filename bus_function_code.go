@@ -72,13 +72,14 @@ func hasFunctionCodes(dev Device) bool {
 // ReadFC is Read for an access in the address space fc: a device that
 // implements FunctionCodeDevice gets the access through ReadFC.
 func (b *Bus) ReadFC(fc FunctionCode, s Size, address uint32) (uint32, error) {
-	return b.read(s, address, fc, b.hasFunctionCodeDevices)
+	return b.access(busRead, s, address, 0, fc, b.hasFunctionCodeDevices)
 }
 
 // WriteFC is Write for an access in the address space fc: a device that
 // implements FunctionCodeDevice gets the access through WriteFC.
 func (b *Bus) WriteFC(fc FunctionCode, s Size, address uint32, value uint32) error {
-	return b.write(s, address, value, fc, b.hasFunctionCodeDevices)
+	_, err := b.access(busWrite, s, address, value, fc, b.hasFunctionCodeDevices)
+	return err
 }
 
 func (d *mappedDevice) ReadFC(fc FunctionCode, size Size, address uint32) (uint32, error) {

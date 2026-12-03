@@ -2,109 +2,19 @@ package m68kemu
 
 import "testing"
 
-// TestBitOpcodeRegistrationPCRelative checks that BTST reads PC-relative
-// operands while BCHG/BCLR/BSET, which write their operand, do not exist
-// with one on the 68000.
-func TestBitOpcodeRegistrationPCRelative(t *testing.T) {
-	for _, opcode := range []uint16{0x013a, 0x013b, 0x083a, 0x083b, 0x013c} {
-		if opcodesFor(M68000).handlers[opcode] == nil {
-			t.Errorf("expected BTST opcode %04x to be registered", opcode)
-		}
-	}
-	for _, opcode := range []uint16{0x017a, 0x017b, 0x01ba, 0x01bb, 0x01fa, 0x01fb, 0x087a, 0x087b, 0x08ba, 0x08bb, 0x08fa, 0x08fb} {
-		if opcodesFor(M68000).handlers[opcode] != nil {
-			t.Errorf("expected opcode %04x (bit change to a PC-relative operand) to be illegal", opcode)
-		}
-	}
-}
-
-func TestBitOperationsDataRegister(t *testing.T) {
-	cpu, ram := newEnvironment(t)
-	cpu.regs.D[1] = 0b11
-	cpu.regs.D[0] = 0 // bit number 0
-	cpu.regs.SR |= srExtend
-
-	code := assemble(t, "BTST #1,D1\nBCLR D0,D1\nBCHG #1,D1\n")
-	for i, b := range code {
-		ram.Write(Byte, cpu.regs.PC+uint32(i), uint32(b))
-	}
-
-	opcode, _ := cpu.fetchOpcode()
-	if err := cpu.executeInstruction(opcode); err != nil {
-		t.Fatalf("BTST failed: %v", err)
-	}
-	if cpu.regs.SR&srZero != 0 || cpu.regs.SR&srExtend == 0 {
-		t.Fatalf("expected zero clear and extend preserved after BTST, SR=%04x", cpu.regs.SR)
-	}
-
-	opcode, _ = cpu.fetchOpcode()
-	if err := cpu.executeInstruction(opcode); err != nil {
-		t.Fatalf("BCLR failed: %v", err)
-	}
-	if cpu.regs.D[1] != 0b10 || cpu.regs.SR&srZero != 0 {
-		t.Fatalf("expected bit 0 cleared with zero clear, D1=%b SR=%04x", cpu.regs.D[1], cpu.regs.SR)
-	}
-
-	opcode, _ = cpu.fetchOpcode()
-	if err := cpu.executeInstruction(opcode); err != nil {
-		t.Fatalf("BCHG failed: %v", err)
-	}
-	if cpu.regs.D[1] != 0 || cpu.regs.SR&srZero != 0 {
-		t.Fatalf("expected bit 1 toggled to 0 with zero clear, D1=%b SR=%04x", cpu.regs.D[1], cpu.regs.SR)
-	}
-}
-
-func TestBitSetMemory(t *testing.T) {
-	cpu, ram := newEnvironment(t)
-	cpu.regs.D[0] = 9 // wraps to bit 1 for memory targets
-
-	if err := ram.Write(Byte, 0x3000, 0x00); err != nil {
-		t.Fatalf("failed to seed memory: %v", err)
-	}
-
-	code := assemble(t, "BSET D0,$3000\nBTST #1,$3000\n")
-	for i, b := range code {
-		ram.Write(Byte, cpu.regs.PC+uint32(i), uint32(b))
-	}
-
-	opcode, _ := cpu.fetchOpcode()
-	if err := cpu.executeInstruction(opcode); err != nil {
-		t.Fatalf("BSET failed: %v", err)
-	}
-	val, _ := ram.Read(Byte, 0x3000)
-	if val != 0x02 || cpu.regs.SR&srZero == 0 {
-		t.Fatalf("expected bit 1 set with zero flag set, val=%02x SR=%04x", val, cpu.regs.SR)
-	}
-
-	opcode, _ = cpu.fetchOpcode()
-	if err := cpu.executeInstruction(opcode); err != nil {
-		t.Fatalf("BTST failed: %v", err)
-	}
-	if cpu.regs.SR&srZero != 0 {
-		t.Fatalf("expected zero clear when testing set bit, SR=%04x", cpu.regs.SR)
-	}
-}
-
-func TestBitImmediateWithDisplacementUsesImmediateBeforeEAExtensions(t *testing.T) {
-	cpu, ram := newEnvironment(t)
-	cpu.regs.A[0] = 0x3000
-
-	if err := ram.Write(Byte, 0x3008, 0x00); err != nil {
-		t.Fatalf("failed to seed memory: %v", err)
-	}
-
-	code := assemble(t, "BTST #0,(8,A0)\n")
-	for i, b := range code {
-		ram.Write(Byte, cpu.regs.PC+uint32(i), uint32(b))
-	}
-
-	opcode, _ := cpu.fetchOpcode()
-	if err := cpu.executeInstruction(opcode); err != nil {
-		t.Fatalf("BTST failed: %v", err)
-	}
-	if cpu.regs.SR&srZero == 0 {
-		t.Fatalf("expected zero flag set when testing clear bit, SR=%04x", cpu.regs.SR)
-	}
+func TestBitOperations(t *testing.T) {
+	const bits = "BTST #1,D1\nBCLR D0,D1\nBCHG #1,D1"
+	runInstrCases(t, []instrCase{
+		{name: "BTST keeps X", src: "BTST #1,D1", sr: srX, d: regs{1: 0b11}, ccr: "X-z--"},
+		{name: "BCLR", src: "BTST #1,D1\nBCLR D0,D1", d: regs{1: 0b11}, wantD: regs{1: 0b10}, ccr: "--z--"},
+		{name: "BCHG", src: bits, d: regs{1: 0b11}, wantD: regs{1: 0}, ccr: "--z--"},
+		// A bit number for memory wraps modulo 8: 9 is bit 1.
+		{name: "BSET memory", src: "BSET D0,$3000", d: regs{0: 9}, mem: []mem{{0x3000, Byte, 0}},
+			wantMem: []mem{{0x3000, Byte, 2}}, ccr: "--Z--"},
+		{name: "BTST memory", src: "BSET D0,$3000\nBTST #1,$3000", d: regs{0: 9}, ccr: "--z--"},
+		// The bit number word comes before the displacement.
+		{name: "BTST #,d16(An)", src: "BTST #0,(8,A0)", a: regs{0: 0x3000}, mem: []mem{{0x3008, Byte, 0}}, ccr: "--Z--"},
+	})
 }
 
 func TestBTSTAllowsPCRelativeOperands(t *testing.T) {
@@ -207,218 +117,24 @@ func TestLogicalInstructionAcceptsImmediateSourceEA(t *testing.T) {
 	}
 }
 
-func TestShiftRotateFlags(t *testing.T) {
-	tests := []struct {
-		name        string
-		asm         string
-		dstReg      int
-		setupSR     uint16
-		setupD      map[int]int32
-		mask        uint32
-		wantValue   uint32
-		wantSRFlags uint16
-	}{
-		{
-			"ASRRightSetsCarryAndExtend",
-			"ASR.B #1,D0",
-			0,
-			0,
-			map[int]int32{0: 0x81},
-			0xff,
-			0xc0,
-			srCarry | srExtend | srNegative,
-		},
-		{
-			"LSLWordClearsExtend",
-			"LSL.W #1,D0",
-			0,
-			srExtend,
-			map[int]int32{0: 0xc000},
-			0xffff,
-			0x8000,
-			srNegative | srCarry | srExtend,
-		},
-		{
-			"ROXRUsesExtend",
-			"ROXR.B #1,D1",
-			1,
-			srExtend,
-			map[int]int32{1: 0x01},
-			0xff,
-			0x80,
-			srCarry | srExtend | srNegative,
-		},
-		{
-			"ROXLUsesExtend",
-			"ROXL.B #1,D5",
-			5,
-			srExtend,
-			map[int]int32{5: 0x80},
-			0xff,
-			0x01,
-			srCarry | srExtend,
-		},
-		{
-			"ROLThroughZero",
-			"ROL.B #2,D2",
-			2,
-			0,
-			map[int]int32{2: 0x81},
-			0xff,
-			0x06,
-			0,
-		},
-		{
-			"ASLWordOverflow",
-			"ASL.W #1,D3",
-			3,
-			0,
-			map[int]int32{3: 0x4000},
-			0xffff,
-			0x8000,
-			srNegative | srOverflow,
-		},
-		{
-			"ROLDoesNotChangeExtend",
-			"ROL.B #1,D4",
-			4,
-			srExtend,
-			map[int]int32{4: 0x81},
-			0xff,
-			0x03,
-			srCarry | srExtend,
-		},
-		{
-			"RORPreservesExtend",
-			"ROR.B #1,D6",
-			6,
-			srExtend,
-			map[int]int32{6: 0x01},
-			0xff,
-			0x80,
-			srCarry | srExtend | srNegative,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			cpu, ram := newEnvironment(t)
-			cpu.regs.SR = (cpu.regs.SR &^ (srCarry | srExtend | srZero | srNegative | srOverflow)) | tt.setupSR
-			for reg, val := range tt.setupD {
-				cpu.regs.D[reg] = uint32(val)
-			}
-
-			runSingleInstruction(t, cpu, ram, tt.asm)
-
-			if got := cpu.regs.D[tt.dstReg] & tt.mask; got != tt.wantValue {
-				t.Fatalf("expected result %x, got %x", tt.wantValue, got)
-			}
-
-			mask := uint16(srCarry | srExtend | srNegative | srZero | srOverflow)
-			if got := cpu.regs.SR & mask; got != tt.wantSRFlags {
-				t.Fatalf("expected SR flags %04x got %04x", tt.wantSRFlags, got)
-			}
-		})
-	}
-}
-
-func TestShiftZeroCountPreservesExtend(t *testing.T) {
-	cpu, ram := newEnvironment(t)
-	cpu.regs.SR |= srExtend
-	cpu.regs.D[0] = 0x12
-	cpu.regs.D[1] = 0
-
-	runSingleInstruction(t, cpu, ram, "LSR.B D1,D0")
-
-	if cpu.regs.SR&srExtend == 0 {
-		t.Fatalf("extend bit should remain set when count is zero")
-	}
-}
-
-func TestRotateWordByFullWidthPreservesValueAndCarry(t *testing.T) {
-	cpu, ram := newEnvironment(t)
-	cpu.regs.D[0] = 0x8000
-	cpu.regs.D[1] = 16
-	cpu.regs.SR &^= srCarry | srZero | srNegative | srOverflow
-
-	runSingleInstruction(t, cpu, ram, "ROL.W D1,D0")
-
-	if got := cpu.regs.D[0] & 0xffff; got != 0x8000 {
-		t.Fatalf("expected value 0x8000, got %04x", got)
-	}
-	if cpu.regs.SR&srCarry != 0 {
-		t.Fatalf("expected carry clear for ROL.W D1,D0 with count 16, got SR=%04x", cpu.regs.SR)
-	}
-}
-
-func TestRotateRightWordByFullWidthPreservesValueAndCarry(t *testing.T) {
-	cpu, ram := newEnvironment(t)
-	cpu.regs.D[0] = 0x7fff
-	cpu.regs.D[1] = 16
-	cpu.regs.SR &^= srCarry | srZero | srNegative | srOverflow
-
-	runSingleInstruction(t, cpu, ram, "ROR.W D1,D0")
-
-	if got := cpu.regs.D[0] & 0xffff; got != 0x7fff {
-		t.Fatalf("expected value 0x7fff, got %04x", got)
-	}
-	if cpu.regs.SR&srCarry != 0 {
-		t.Fatalf("expected carry clear for ROR.W D1,D0 with count 16, got SR=%04x", cpu.regs.SR)
-	}
-}
-
-func TestShiftRotateMemoryLogicalRight(t *testing.T) {
-	cpu, ram := newEnvironment(t)
-	cpu.regs.A[0] = 0x200
-
-	if err := ram.Write(Word, 0x200, 0x8001); err != nil {
-		t.Fatalf("failed to seed memory: %v", err)
-	}
-
-	runSingleInstruction(t, cpu, ram, "LSR.W (A0)")
-
-	if val, _ := ram.Read(Word, 0x200); val != 0x4000 {
-		t.Fatalf("expected logical shift right result 0x4000, got %04x", val)
-	}
-	expectedFlags := uint16(srCarry | srExtend)
-	if got := cpu.regs.SR & (srCarry | srExtend | srZero | srNegative | srOverflow); got != expectedFlags {
-		t.Fatalf("unexpected flags for memory LSR: got %04x want %04x", got, expectedFlags)
-	}
-}
-
-func TestShiftRotateMemoryRotateLeft(t *testing.T) {
-	cpu, ram := newEnvironment(t)
-	cpu.regs.A[0] = 0x200
-
-	if err := ram.Write(Word, 0x200, 0x1111); err != nil {
-		t.Fatalf("failed to seed memory: %v", err)
-	}
-
-	runSingleInstruction(t, cpu, ram, "ROL.W (A0)")
-
-	if val, _ := ram.Read(Word, 0x200); val != 0x2222 {
-		t.Fatalf("expected memory ROL result 0x2222, got %04x", val)
-	}
-	if got := cpu.regs.SR & (srCarry | srExtend | srZero | srNegative | srOverflow); got != 0 {
-		t.Fatalf("unexpected flags for memory ROL: got %04x want 0000", got)
-	}
-}
-
-func TestShiftRotateMemoryRotateLeftWrapsBit(t *testing.T) {
-	cpu, ram := newEnvironment(t)
-	cpu.regs.A[0] = 0x200
-
-	if err := ram.Write(Word, 0x200, 0x8888); err != nil {
-		t.Fatalf("failed to seed memory: %v", err)
-	}
-
-	runSingleInstruction(t, cpu, ram, "ROL.W (A0)")
-
-	if val, _ := ram.Read(Word, 0x200); val != 0x1111 {
-		t.Fatalf("expected memory ROL wrap result 0x1111, got %04x", val)
-	}
-	expectedFlags := uint16(srCarry)
-	if got := cpu.regs.SR & (srCarry | srExtend | srZero | srNegative | srOverflow); got != expectedFlags {
-		t.Fatalf("unexpected flags for wrapped memory ROL: got %04x want %04x", got, expectedFlags)
-	}
+func TestShiftRotate(t *testing.T) {
+	runInstrCases(t, []instrCase{
+		{name: "ASR sets C and X", src: "ASR.B #1,D0", d: regs{0: 0x81}, wantD: regs{0: 0xc0}, ccr: "XNzvC"},
+		{name: "LSL.W", src: "LSL.W #1,D0", sr: srX, d: regs{0: 0xc000}, wantD: regs{0: 0x8000}, ccr: "XNzvC"},
+		{name: "ROXR uses X", src: "ROXR.B #1,D1", sr: srX, d: regs{1: 0x01}, wantD: regs{1: 0x80}, ccr: "XNzvC"},
+		{name: "ROXL uses X", src: "ROXL.B #1,D5", sr: srX, d: regs{5: 0x80}, wantD: regs{5: 0x01}, ccr: "XnzvC"},
+		{name: "ROL by 2", src: "ROL.B #2,D2", d: regs{2: 0x81}, wantD: regs{2: 0x06}, ccr: "xnzvc"},
+		{name: "ASL.W overflow", src: "ASL.W #1,D3", d: regs{3: 0x4000}, wantD: regs{3: 0x8000}, ccr: "xNzVc"},
+		{name: "ROL keeps X", src: "ROL.B #1,D4", sr: srX, d: regs{4: 0x81}, wantD: regs{4: 0x03}, ccr: "XnzvC"},
+		{name: "ROR keeps X", src: "ROR.B #1,D6", sr: srX, d: regs{6: 0x01}, wantD: regs{6: 0x80}, ccr: "XNzvC"},
+		{name: "count 0 keeps X", src: "LSR.B D1,D0", sr: srX, d: regs{0: 0x12}, ccr: "X----"},
+		{name: "ROL.W by 16", src: "ROL.W D1,D0", d: regs{0: 0x8000, 1: 16}, wantD: regs{0: 0x8000}, ccr: "----c"},
+		{name: "ROR.W by 16", src: "ROR.W D1,D0", d: regs{0: 0x7fff, 1: 16}, wantD: regs{0: 0x7fff}, ccr: "----c"},
+		{name: "LSR memory", src: "LSR.W (A0)", a: regs{0: 0x200}, mem: []mem{{0x200, Word, 0x8001}},
+			wantMem: []mem{{0x200, Word, 0x4000}}, ccr: "XnzvC"},
+		{name: "ROL memory", src: "ROL.W (A0)", a: regs{0: 0x200}, mem: []mem{{0x200, Word, 0x1111}},
+			wantMem: []mem{{0x200, Word, 0x2222}}, ccr: "xnzvc"},
+		{name: "ROL memory wraps", src: "ROL.W (A0)", a: regs{0: 0x200}, mem: []mem{{0x200, Word, 0x8888}},
+			wantMem: []mem{{0x200, Word, 0x1111}}, ccr: "xnzvC"},
+	})
 }

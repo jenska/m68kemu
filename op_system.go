@@ -10,9 +10,9 @@ func registerSystem(b *tableBuilder) {
 	b.add(tasInstruction, 0x4ac0, 0xffc0, eaMaskDataRegister|eaMaskIndirect|eaMaskPostIncrement|
 		eaMaskPreDecrement|eaMaskDisplacement|eaMaskIndex|eaMaskAbsoluteShort|eaMaskAbsoluteLong, tasCycleCalculator())
 
-	registerExgInstruction(b, 0xc140, constantCycles(6))
-	registerExgInstruction(b, 0xc148, constantCycles(6))
-	registerExgInstruction(b, 0xc188, constantCycles(8))
+	b.add(exgInstruction, 0xc140, 0xf1f8, 0, constantCycles(6))
+	b.add(exgInstruction, 0xc148, 0xf1f8, 0, constantCycles(6))
+	b.add(exgInstruction, 0xc188, 0xf1f8, 0, constantCycles(8))
 
 	b.add(illegalInstruction, 0x4afc, 0xffff, 0, constantCycles(4))
 	b.add(nop, 0x4e71, 0xffff, 0, constantCycles(4))
@@ -22,10 +22,6 @@ func registerSystem(b *tableBuilder) {
 	// once the privilege check passed, so a privilege violation costs 34.
 	b.add(resetInstruction, 0x4e70, 0xffff, 0, constantCycles(4))
 	b.add(stop, 0x4e72, 0xffff, 0, constantCycles(4))
-	if b.model == M68000 {
-		b.add(movec68000, 0x4e7a, 0xffff, 0, constantCycles(4))
-		b.add(movec68000, 0x4e7b, 0xffff, 0, constantCycles(4))
-	}
 
 	b.add(oriToCcr, 0x003c, 0xffff, 0, constantCycles(20))
 	b.add(oriToSr, 0x007c, 0xffff, 0, constantCycles(20))
@@ -34,21 +30,13 @@ func registerSystem(b *tableBuilder) {
 	b.add(eoriToCcr, 0x0a3c, 0xffff, 0, constantCycles(20))
 	b.add(eoriToSr, 0x0a7c, 0xffff, 0, constantCycles(20))
 
-	const controlSourceMask = eaMaskDataRegister | eaMaskIndirect | eaMaskPostIncrement |
-		eaMaskPreDecrement | eaMaskDisplacement | eaMaskIndex |
-		eaMaskAbsoluteShort | eaMaskAbsoluteLong | eaMaskImmediate |
-		eaMaskPCDisplacement | eaMaskPCIndex
-	const controlDestinationMask = eaMaskDataRegister | eaMaskIndirect | eaMaskPostIncrement |
-		eaMaskPreDecrement | eaMaskDisplacement | eaMaskIndex |
-		eaMaskAbsoluteShort | eaMaskAbsoluteLong
-
 	moveFromSrHandler := moveFromSr
 	if b.model >= M68010 {
 		moveFromSrHandler = moveFromSrPrivileged
 	}
-	b.add(moveFromSrHandler, 0x40c0, 0xffc0, controlDestinationMask, moveFromSrCycleCalculator())
-	b.add(moveToCcr, 0x44c0, 0xffc0, controlSourceMask, moveControlCycleCalculator(Word))
-	b.add(moveToSr, 0x46c0, 0xffc0, controlSourceMask, moveControlCycleCalculator(Word))
+	b.add(moveFromSrHandler, 0x40c0, 0xffc0, eaMaskDataAlterable, moveFromSrCycleCalculator())
+	b.add(moveToCcr, 0x44c0, 0xffc0, eaMaskData, moveControlCycleCalculator(Word))
+	b.add(moveToSr, 0x46c0, 0xffc0, eaMaskData, moveControlCycleCalculator(Word))
 
 	rteHandler := rte
 	if b.model >= M68010 {
@@ -60,10 +48,6 @@ func registerSystem(b *tableBuilder) {
 
 // MOVEC is not implemented on a plain 68000. The opcode traps immediately as
 // ILLEGAL before consuming the extension word that names the control register.
-func movec68000(cpu *CPU) error {
-	return cpu.exceptionWithCycles(XIllegal, exceptionCyclesIllegal)
-}
-
 func trapv(cpu *CPU) error {
 	if cpu.regs.SR&srOverflow == 0 {
 		return nil
@@ -310,18 +294,6 @@ func tasInstruction(cpu *CPU) error {
 	updateNZClearVC(cpu, value, Byte)
 
 	return dst.write(value | 0x80)
-}
-
-func registerExgInstruction(b *tableBuilder, match uint16, calc cycleCalculator) {
-	for rx := range uint16(8) {
-		for ry := range uint16(8) {
-			opcode := match | (ry << 9) | rx
-			b.set.handlers[opcode] = exgInstruction
-			if calc != nil {
-				b.set.cycles[opcode] = calc(opcode)
-			}
-		}
-	}
 }
 
 func illegalInstruction(cpu *CPU) error {
