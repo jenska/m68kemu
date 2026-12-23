@@ -130,6 +130,10 @@ type pageRange struct {
 	// contains is the device's own Contains check, or nil when the range
 	// alone decides membership.
 	contains func(address uint32) bool
+	// span is the backing store of a memory device the CPU may access
+	// directly, or nil. It lives on the range rather than in a map keyed
+	// by device, because a device need not be comparable.
+	span *memorySpan
 }
 
 // NewBus constructs a bus optionally seeded with devices.
@@ -272,7 +276,7 @@ func (b *Bus) refreshTopology() {
 	b.scanList = b.scanList[:0]
 	b.rangedCount = 0
 	var unranged []scanEntry
-	spans := make(map[Device]memorySpan)
+	hasSpans := false
 
 	for _, dev := range b.devices {
 		if m, ok := dev.(addressMasker); ok {
@@ -286,8 +290,9 @@ func (b *Bus) refreshTopology() {
 		}
 
 		var contains func(uint32) bool
-		if span, ok := b.memorySpanOf(dev); ok {
-			spans[dev] = span // its range decides; Contains is not asked
+		var span *memorySpan
+		if s, ok := b.memorySpanOf(dev); ok {
+			span, hasSpans = &s, true // its range decides; Contains is not asked
 		} else if c, ok := dev.(ContainsDevice); ok {
 			contains = c.Contains
 		}
@@ -317,13 +322,15 @@ func (b *Bus) refreshTopology() {
 		b.hasPageMap = true
 		for page := start >> 16; page <= end>>16; page++ {
 			pageStart := page << 16
-			b.addPageRange(page, max(start, pageStart), min(end, pageStart|0xffff), dev, contains)
+			b.addPageRange(page, max(start, pageStart), min(end, pageStart|0xffff), dev, contains, span)
 		}
 	}
 
 	b.rangedCount = len(b.scanList)
 	b.scanList = append(b.scanList, unranged...)
-	b.buildFastTables(spans)
+	if hasSpans {
+		b.buildFastTables()
+	}
 	if b.cpu != nil {
 		// The CPU's caches may hold memory the new map no longer has.
 		b.cpu.code, b.cpu.data = fastPage{}, fastPage{}
@@ -446,7 +453,7 @@ func peekDevice(dev Device, size Size, address uint32) (uint32, error) {
 	return peekable.Peek(size, address)
 }
 
-func (b *Bus) addPageRange(page, start, end uint32, dev Device, contains func(uint32) bool) {
+func (b *Bus) addPageRange(page, start, end uint32, dev Device, contains func(uint32) bool, span *memorySpan) {
 	if start > end {
 		return
 	}
@@ -474,6 +481,7 @@ func (b *Bus) addPageRange(page, start, end uint32, dev Device, contains func(ui
 				end:      min(end, current.start-1),
 				device:   dev,
 				contains: contains,
+				span:     span,
 			})
 		}
 		if current.end >= end {
@@ -483,7 +491,7 @@ func (b *Bus) addPageRange(page, start, end uint32, dev Device, contains func(ui
 		cursor = current.end + 1
 	}
 	if cursor <= end {
-		uncovered = append(uncovered, pageRange{start: cursor, end: end, device: dev, contains: contains})
+		uncovered = append(uncovered, pageRange{start: cursor, end: end, device: dev, contains: contains, span: span})
 	}
 	if len(uncovered) == 0 {
 		return

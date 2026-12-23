@@ -63,6 +63,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
   CPU now takes the bus or address error exception for it, and halts on
   it as a double bus fault. Before, only an unwrapped fault was
   recognized, and `Step` returned a wrapped one as a fatal error
+- `NewBus` and `Bus.AddDevice` accept a device whose type is not
+  comparable, such as a struct value with a func, slice or map field.
+  Before, they panicked with "hash of unhashable type" whenever a memory
+  device such as a `RAM` was on the same bus
 
 ## [1.10.1] - 2026-12-03
 

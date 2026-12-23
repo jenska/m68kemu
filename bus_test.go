@@ -369,3 +369,46 @@ func TestCPUFastRAMFallsThroughToBus(t *testing.T) {
 		t.Fatalf("read of an unmapped address: %v, want a bus error", err)
 	}
 }
+
+// funcDevice is a device whose type is not comparable: a value of it holds
+// a func, so it cannot be a map key or be compared with ==.
+type funcDevice struct {
+	start, end uint32
+	read       func(address uint32) uint32
+}
+
+func (d funcDevice) AddressRange() (uint32, uint32)              { return d.start, d.end }
+func (d funcDevice) Read(_ Size, address uint32) (uint32, error) { return d.read(address), nil }
+func (d funcDevice) Write(_ Size, _ uint32, _ uint32) error      { return nil }
+func (funcDevice) Reset()                                        {}
+
+func TestBusAcceptsUncomparableDevice(t *testing.T) {
+	ram := NewRAM(0, 0x10000)
+	if err := ram.Write(Word, 0x100, 0x1234); err != nil {
+		t.Fatal(err)
+	}
+	dev := funcDevice{start: 0x20000, end: 0x2ffff, read: func(address uint32) uint32 { return address & 0xff }}
+
+	for name, build := range map[string]func() *Bus{
+		"NewBus":    func() *Bus { return NewBus(dev, ram) },
+		"AddDevice": func() *Bus { b := NewBus(ram); b.AddDevice(dev); return b },
+	} {
+		t.Run(name, func(t *testing.T) {
+			bus := build()
+			if got, err := bus.Read(Word, 0x100); err != nil || got != 0x1234 {
+				t.Errorf("Read(Word, 0x100) = %#x, %v, want 0x1234, nil", got, err)
+			}
+			if got, err := bus.Read(Byte, 0x20042); err != nil || got != 0x42 {
+				t.Errorf("Read(Byte, 0x20042) = %#x, %v, want 0x42, nil", got, err)
+			}
+			// The CPU still reads the RAM directly next to the device.
+			cpu, err := NewCPU(bus, WithDeferredReset())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := cpu.dataIndex(Word, 0x100); !ok {
+				t.Error("RAM is not on the direct memory path")
+			}
+		})
+	}
+}

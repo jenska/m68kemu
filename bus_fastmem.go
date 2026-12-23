@@ -110,17 +110,14 @@ func (b *Bus) memorySpanOf(dev Device) (memorySpan, bool) {
 
 // buildFastTables gives every page the largest span of it that the page map
 // assigns to a memory device.
-func (b *Bus) buildFastTables(spans map[Device]memorySpan) {
-	if len(spans) == 0 {
-		return
-	}
+func (b *Bus) buildFastTables() {
 	fill := func(table *pageTable) {
 		for i := range table {
 			p := &table[i]
 			var best *pageRange
 			for j := range p.ranges {
 				r := &p.ranges[j]
-				if _, ok := spans[r.device]; ok && (best == nil || r.end-r.start > best.end-best.start) {
+				if r.span != nil && (best == nil || r.end-r.start > best.end-best.start) {
 					best = r
 				}
 			}
@@ -134,7 +131,7 @@ func (b *Bus) buildFastTables(spans map[Device]memorySpan) {
 					continue
 				}
 			}
-			span := spans[best.device]
+			span := best.span
 			p.fast = fastPage{
 				mem:      span.mem[start-span.start : best.end-span.start+1],
 				base:     start,
