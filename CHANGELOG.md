@@ -35,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
   the MC68000 and MC68010 their accesses run in step with the E clock.
   Each costs 6 extra cycles, and the first of an instruction also waits 0
   to 9 cycles for the next E clock period, as measured on an Atari ST
+- `Bus.Hold`, for another bus master such as the Atari ST's blitter or
+  DMA chip: it takes the bus from the CPU for a number of cycles, and the
+  CPU starts no instruction or interrupt until they have passed. Holds
+  queue, pass with the idle time of STOP, and are kept in save states
 - `CPU.RemoveBreakpoint`. Before, a breakpoint could only be replaced, so
   a halting execute breakpoint could not be stepped past and the CPU
   stayed on its slower debug path
@@ -59,6 +63,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
   without it, return an error wrapping `errors.ErrUnsupported`
 - A save state of an unknown format version is reported with
   `ErrStateCorrupt`
+- The CPU's save state has format version 2, which adds the end of a bus
+  hold. `LoadState` still reads version 1; earlier releases cannot read
+  version 2
 - On the MC68000 and MC68010 an autovectored interrupt is acknowledged in
   step with the E clock, as the device asserts VPA for it: it takes 6 cycles
   more than before, and a wait of 0 to 9 cycles for the next E clock period

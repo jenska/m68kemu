@@ -275,6 +275,20 @@ An autovectored interrupt is acknowledged with VPA in the same way, as the
 ST's HBL and VBL are: on the MC68000 and MC68010 it takes 6 cycles more
 than a vectored one, plus a wait of 0 to 9 cycles for the E clock.
 
+Another bus master, such as the ST's blitter or DMA chip, takes the bus from
+the CPU with `bus.Hold(cycles)`. The CPU starts no instruction or interrupt
+until the cycles have passed, while scheduler events run at their times. A
+hold that a register write starts begins at the end of the writing
+instruction:
+
+```go
+func (b *blitter) Write(size m68kemu.Size, address, value uint32) error {
+ // ...start the blit, then hand the CPU the bus cycles it used:
+ b.bus.Hold(b.busCycles())
+ return nil
+}
+```
+
 ### Cycle Scheduler
 
 Machine devices can follow CPU time by attaching a scheduler:

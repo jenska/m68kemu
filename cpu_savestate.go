@@ -38,7 +38,9 @@ var ErrStateCorrupt = state.ErrCorrupt
 // differently: another model, or other coprocessors or devices.
 var ErrStateMismatch = errors.New("m68kemu: the save state does not fit this CPU")
 
-const cpuStateVersion = 1
+// cpuStateVersion is the format of the CPU's save state: version 2 adds the
+// end of a bus hold. LoadState reads version 1 as well.
+const cpuStateVersion = 2
 
 type stateful interface {
 	encoding.BinaryMarshaler
@@ -119,6 +121,7 @@ type cpuState struct {
 	devices         [][]byte
 	hasScheduler    bool
 	now, carry      uint64
+	busFreeAt       uint64
 }
 
 // state lists the fields of the save state. When loading, st holds the
@@ -159,6 +162,9 @@ func (st *cpuState) state(s *state.Stream) {
 	if s.Bool(&st.hasScheduler); st.hasScheduler {
 		s.U64(&st.now)
 		s.U64(&st.carry)
+	}
+	if s.Version() >= 2 {
+		s.U64(&st.busFreeAt)
 	}
 }
 
@@ -209,6 +215,7 @@ func (cpu *CPU) saveState() ([]byte, error) {
 		loop:            cpu.loop,
 		busy:            cpu.coprocessorBusy,
 		devices:         make([][]byte, len(cpu.bus.devices)),
+		busFreeAt:       cpu.busFreeAt,
 	}
 	ic := cpu.interrupts
 	ic.mu.Lock()
@@ -287,6 +294,8 @@ func (cpu *CPU) loadState(data []byte) error {
 	cpu.restartRegs = cpu.regs
 	cpu.cycles = st.cycles
 	cpu.instructionStartCycles = st.cycles
+	cpu.busFreeAt = st.busFreeAt
+	cpu.holdPending = st.busFreeAt > st.cycles
 	cpu.stopped = st.stopped
 	cpu.halted = st.halted
 	cpu.prefetchValid = st.prefetchValid && cpu.prefetch

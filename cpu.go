@@ -458,6 +458,12 @@ type (
 		// vpaInstruction marks the instruction whose VPA access waited
 		// for the E clock (see Bus.vpaWait).
 		vpaInstruction uint64
+		// busFreeAt is the cycle count at which another bus master gives
+		// the bus back (see Bus.Hold). holdPending is set from Hold until
+		// executeNextDebug has waited for it, and sends the next
+		// instruction there, so the fast path does not test for a hold.
+		busFreeAt   uint64
+		holdPending bool
 		// fastFetch is true while no breakpoint or tracer watches the bus,
 		// so instruction words may come straight from the bus's direct
 		// memory (see bus_fastmem.go) without the bookkeeping of readContext.
@@ -862,7 +868,7 @@ func (cpu *CPU) refreshDebugModes() {
 // hooksActive reports whether a debug hook needs executeNextDebug.
 func (cpu *CPU) hooksActive() bool {
 	return cpu.breakpoints != nil || cpu.preTrap != nil ||
-		cpu.traceInstructions || cpu.traceBus
+		cpu.traceInstructions || cpu.traceBus || cpu.holdPending
 }
 
 // refreshTracing updates tracing, and with it debugActive, after the trace
@@ -1408,6 +1414,9 @@ func (cpu *CPU) takeInterrupt(level uint8, vector uint32, autoVector bool) error
 	originalPC := cpu.regs.PC
 	originalSR := cpu.regs.SR
 	newSR := (cpu.regs.SR & ^uint16(srInterruptMask)) | srSupervisor | (uint16(level) << 8)
+	if cpu.cycles < cpu.busFreeAt {
+		cpu.waitForBus() // stacking the frame needs the bus
+	}
 	cpu.addCycles(exceptionCyclesInterrupt + cpu.autovectorIACKCycles(autoVector))
 	if err := cpu.raiseException(vector, newSR); err != nil {
 		return err
@@ -1593,6 +1602,11 @@ func (cpu *CPU) executeNext() error {
 // final trace dispatch, and the trace exception while a trace bit is set in
 // the SR.
 func (cpu *CPU) executeNextDebug() error {
+	if cpu.holdPending {
+		cpu.waitForBus()
+		cpu.holdPending = false
+		cpu.debugActive = cpu.hooksActive() || cpu.tracing || cpu.loop.active
+	}
 	if cpu.breakpoints != nil {
 		if err := cpu.checkExecuteBreakpoint(cpu.regs.PC); err != nil {
 			return err
@@ -1961,6 +1975,8 @@ func (cpu *CPU) Reset() error {
 	cpu.fault = faultInfo{}
 	cpu.inException = false
 	cpu.vpaInstruction = 0
+	cpu.busFreeAt = 0
+	cpu.holdPending = false
 	cpu.lastException = ExceptionInfo{}
 	cpu.lastExceptionValid = false
 	cpu.lastInterrupt = InterruptInfo{}

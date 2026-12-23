@@ -145,9 +145,9 @@ Atari ST. None of them is scheduled yet.
   MC68010 an autovectored interrupt costs 6 cycles more and waits for the
   next E clock period from the start of the acknowledge. The ST's own bus
   penalties around it (Hatari counts 56 cycles in all) are the machine's.
-* **Bus arbitration (BR/BG):** the blitter of the Mega ST and STE and the DMA
-  chip take the bus from the CPU. A device needs a way to hold the CPU off
-  the bus for a number of cycles.
+* **Bus arbitration (BR/BG)** (done): the blitter of the Mega ST and STE
+  and the DMA chip take the bus from the CPU with `Bus.Hold`, which keeps
+  the CPU off the bus for a number of cycles.
 * **The MC68000's further prefetch:** some instructions prefetch one word
   further at the end, before their last write, and the address error frame
   has exact contents that depend on the prefetch. Neither is modelled; a few
