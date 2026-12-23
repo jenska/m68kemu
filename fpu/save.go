@@ -44,8 +44,8 @@ func (f *FPU) idleSize() int {
 	return 0x18
 }
 
-// FrameHeader returns the first long of the frame Save would produce.
-func (f *FPU) FrameHeader() uint32 {
+// frameHeader returns the first long of the frame Save would produce.
+func (f *FPU) frameHeader() uint32 {
 	if f.null {
 		return 0
 	}
@@ -61,7 +61,7 @@ func (f *FPU) Save() []byte {
 		f.frame = nil
 		return frame
 	}
-	frame := binary.BigEndian.AppendUint32(nil, f.FrameHeader())
+	frame := binary.BigEndian.AppendUint32(nil, f.frameHeader())
 	if f.null || f.idleSize() == 0 {
 		return frame
 	}

@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
 
 ## [Unreleased]
 
+### Removed
+
+- The command-level API of package `fpu`: `Decode`, `DecodeFor`,
+  `Operation`, `FPU.Execute`, `FPU.Cycles` and `FPU.FrameHeader`. Use
+  `FPU.Coprocessor`, whose `Decode`, `Operands`, `Execute` and `Cycles`
+  take the command word; `fpu/cir` is now built on it
+
+### Changed
+
+- A `cir.CIR` decodes commands for its FPU's model, as the 68020 path
+  does, instead of always for the MC68882. This only matters for an
+  MC68040 FPU behind a CIR, which now accepts the MC68040 opmodes
+
 ## [1.10.1] - 2026-12-03
 
 ### Changed

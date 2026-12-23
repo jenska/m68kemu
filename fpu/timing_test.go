@@ -8,12 +8,12 @@ import (
 )
 
 func TestCycles(t *testing.T) {
-	f := fpu.New(fpu.MC68881)
+	cp := fpu.New(fpu.MC68881).Coprocessor()
 	for _, tt := range []struct {
 		name    string
 		cmd     uint16
 		dynamic uint32
-		want    int
+		want    uint32
 	}{
 		{"FADD.X FP1,FP0", 0x0422, 0, 51},
 		{"FSQRT.X FP0,FP0", 0x0004, 0, 107},
@@ -26,11 +26,10 @@ func TestCycles(t *testing.T) {
 		{"FMOVEM.X <ea>,FP0-FP2", 0xd0e0, 0, 33 + 3*25},
 		{"FMOVEM.X <ea>,Dn list", 0xd810, 0x0f, 33 + 4*25},
 	} {
-		op, err := fpu.Decode(tt.cmd)
-		if err != nil {
+		if _, err := cp.Decode(tt.cmd); err != nil {
 			t.Fatalf("%s: %v", tt.name, err)
 		}
-		if got := f.Cycles(op, tt.dynamic); got != tt.want {
+		if got := cp.Cycles(tt.cmd, tt.dynamic); got != tt.want {
 			t.Errorf("%s: %d cycles, want %d", tt.name, got, tt.want)
 		}
 	}

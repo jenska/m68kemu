@@ -126,7 +126,7 @@ F-line vector (11).
 
 ## Timing
 
-`FPU.Cycles` returns the execution time of a command in FPU clock cycles,
+`Coprocessor.Cycles` returns the execution time of a command in FPU clock cycles,
 from a table of the typical times in the MC68881/MC68882 User's Manual
 (`fpu/timing.go`). The values are recalled from memory and not verified
 against the manual. A register-to-register operation takes its opmode's time

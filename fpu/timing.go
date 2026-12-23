@@ -85,10 +85,10 @@ const (
 	movemRegisterCycle = 25
 )
 
-// Cycles returns the time op takes on the FPU, in FPU clock cycles, after
+// cycles returns the time op takes on the FPU, in FPU clock cycles, after
 // its source operand has arrived. dynamic is the value of op.Register when
-// it is not -1. Cycles returns 0 for a command Decode rejects.
-func (f *FPU) Cycles(op Operation, dynamic uint32) int {
+// it is not -1. cycles returns 0 for a command decodeFor rejects.
+func (f *FPU) cycles(op operation, dynamic uint32) int {
 	cmd := op.Command
 	src := Format((cmd >> 10) & 7)
 	opmode := cmd & 0x7f

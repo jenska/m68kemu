@@ -136,7 +136,7 @@ func (b frame040) putExtended(offset int, x float.X80) {
 
 // reducedTrap returns the Trap of a general instruction the reduced MC68040
 // FPU does not execute, after preparing the frame FSAVE then saves, or nil.
-func (f *FPU) reducedTrap(op Operation, in []byte) error {
+func (f *FPU) reducedTrap(op operation, in []byte) error {
 	cmd := op.Command
 	class := cmd >> 13
 	src := Format((cmd >> 10) & 7)

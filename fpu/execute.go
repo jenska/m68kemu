@@ -23,27 +23,23 @@ const (
 	classStoreRegisters = 7 // FMOVEM FPn list -> <ea>
 )
 
-// Operation is a decoded command word: what the FPU reads from and writes to
+// operation is a decoded command word: what the FPU reads from and writes to
 // the CPU when it executes the command.
-type Operation struct {
+type operation struct {
 	Command uint16
 	// Register is the data register (0-7) whose value the command needs, for
 	// a dynamic k-factor or register list, or -1.
 	Register int
 	// In and Out are the numbers of bytes the command reads from and writes
 	// to the CPU. For a dynamic register list they are only known after
-	// SetDynamic.
+	// setDynamic.
 	In, Out int
 }
 
-// Decode decodes the command word of a general instruction of the MC68881
-// or MC68882.
-func Decode(cmd uint16) (Operation, error) { return DecodeFor(MC68882, cmd) }
-
-// DecodeFor decodes the command word of a general instruction of model m.
+// decodeFor decodes the command word of a general instruction of model m.
 // The MC68040 adds the opmodes that round to single or double precision.
-func DecodeFor(m Model, cmd uint16) (Operation, error) {
-	op := Operation{Command: cmd, Register: -1}
+func decodeFor(m Model, cmd uint16) (operation, error) {
+	op := operation{Command: cmd, Register: -1}
 	src := Format((cmd >> 10) & 7)
 	valid := func(opmode uint16) bool {
 		if _, _, ok := rounded040(opmode); ok {
@@ -86,7 +82,7 @@ func DecodeFor(m Model, cmd uint16) (Operation, error) {
 		if cmd&0x0800 != 0 { // dynamic list
 			op.Register = int(cmd>>4) & 7
 		} else {
-			op.SetDynamic(0)
+			op.setDynamic(0)
 		}
 	default:
 		return op, ErrUnimplemented
@@ -94,9 +90,9 @@ func DecodeFor(m Model, cmd uint16) (Operation, error) {
 	return op, nil
 }
 
-// SetDynamic completes a command that takes a register list from a data
+// setDynamic completes a command that takes a register list from a data
 // register: value is the content of op.Register.
-func (op *Operation) SetDynamic(value uint32) {
+func (op *operation) setDynamic(value uint32) {
 	class := op.Command >> 13
 	if class != classLoadRegisters && class != classStoreRegisters {
 		return
@@ -111,14 +107,7 @@ func (op *Operation) SetDynamic(value uint32) {
 
 // registerList returns the FMOVEM register list, from the command word or,
 // for a dynamic list, from value.
-// RegisterList returns the FMOVEM register list: static from the command
-// word, or dynamic from the data register's value.
-func (op Operation) RegisterList(dynamic uint32) uint8 { return op.registerList(dynamic) }
-
-// MovesRegisters reports whether the command is FMOVEM of data registers.
-func (op Operation) MovesRegisters() bool { return op.Command>>13 >= classLoadRegisters }
-
-func (op Operation) registerList(value uint32) uint8 {
+func (op operation) registerList(value uint32) uint8 {
 	if op.Command&0x0800 != 0 {
 		return uint8(value)
 	}
@@ -129,7 +118,7 @@ func (op Operation) registerList(value uint32) uint8 {
 // the postincrement/control mode (bit 12 set) bit 7 of the list selects FP0
 // and the registers go in ascending order; in the predecrement mode bit 7
 // selects FP7 and they go in descending order.
-func (op Operation) transferOrder(value uint32) []int {
+func (op operation) transferOrder(value uint32) []int {
 	list := op.registerList(value)
 	var regs []int
 	for bit := 7; bit >= 0; bit-- {
@@ -203,10 +192,10 @@ func isValidOpmode(opmode uint16) bool {
 	return false
 }
 
-// Execute runs op. in holds op.In bytes of source operand; dynamic is the
-// value of op.Register when it is not -1. Execute returns op.Out bytes,
+// execute runs op. in holds op.In bytes of source operand; dynamic is the
+// value of op.Register when it is not -1. execute returns op.Out bytes,
 // which stay valid until the next call.
-func (f *FPU) Execute(op Operation, dynamic uint32, in []byte) ([]byte, error) {
+func (f *FPU) execute(op operation, dynamic uint32, in []byte) ([]byte, error) {
 	if len(in) < op.In {
 		return nil, errors.New("fpu: operand too short")
 	}

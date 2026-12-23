@@ -208,7 +208,7 @@ cpu, err := m68kemu.NewCPU(bus, m68kemu.WithModel(m68kemu.M68020),
 ```
 
 Both paths can model the FPU's execution time from a table of typical
-MC68881/MC68882 times (`FPU.Cycles`). On a 68020/030 the FPU runs concurrently
+MC68881/MC68882 times (`Coprocessor.Cycles`). On a 68020/030 the FPU runs concurrently
 with the CPU, which waits only at the next FPU instruction or for a result.
 On a 68000, set `CIR.Clock` and the response CIR reports busy while a command
 runs, so polling loops behave as on the real card:

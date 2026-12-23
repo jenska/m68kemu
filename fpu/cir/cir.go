@@ -51,6 +51,13 @@ const (
 	phaseRestore
 )
 
+// Command classes, bits 15-13 of a command word: FMOVEM of data registers
+// to and from the FPU.
+const (
+	classLoadRegisters  = 6
+	classStoreRegisters = 7
+)
+
 // CIR is the memory-mapped coprocessor interface of an MC68881 or MC68882,
 // as 68000 machines use it: a bus device whose coprocessor interface
 // registers sit at Base+$00 to Base+$1F. The Atari Mega ST (SFP004) and Mega
@@ -64,20 +71,28 @@ type CIR struct {
 	Base uint32
 	// Clock, if set, returns the elapsed FPU clock cycles, for example the
 	// Cycles method of the CPU when both run at the same clock. A command
-	// then takes the time FPU.Cycles gives, and while it runs the response
-	// CIR reads $8900, the busy primitive software polls on. Commands queue
-	// behind each other; the CPU runs concurrently. A clock that goes
-	// backwards, as a CPU's does at reset, makes the FPU idle.
+	// then takes the time the FPU's Coprocessor.Cycles gives, and while it
+	// runs the response CIR reads $8900, the busy primitive software polls
+	// on. Commands queue behind each other; the CPU runs concurrently. A
+	// clock that goes backwards, as a CPU's does at reset, makes the FPU
+	// idle.
 	Clock func() uint64
 
 	busyUntil uint64 // clock at which the last command finishes
 	lastClock uint64
 
+	// cp is FPU's command interface, made again when FPU changes.
+	cp *fpu.Coprocessor
+
 	response uint16
 	phase    int
-	op       fpu.Operation
-	dynamic  uint32
-	data     []byte // operand bytes received or still to send
+	// The current command: its command word, the data register it needs or
+	// -1, that register's value, and the bytes it reads and writes.
+	cmd           uint16
+	register      int
+	dynamic       uint32
+	inLen, outLen int
+	data          []byte // operand bytes received or still to send
 	// in backs data while operand bytes come in, so they need no
 	// allocation: up to 96 for FMOVEM of all eight registers.
 	in     [96]byte
@@ -107,6 +122,14 @@ func (c *CIR) Reset() {
 	c.busyUntil = 0
 }
 
+// coprocessor returns the command interface of FPU.
+func (c *CIR) coprocessor() *fpu.Coprocessor {
+	if c.cp == nil || c.cp.FPU != c.FPU {
+		c.cp = c.FPU.Coprocessor()
+	}
+	return c.cp
+}
+
 // now returns the clock, or 0 without one.
 func (c *CIR) now() uint64 {
 	if c.Clock == nil {
@@ -125,13 +148,13 @@ func (c *CIR) busy() bool {
 	return c.now() < c.busyUntil
 }
 
-// occupy makes the FPU busy for the time op takes, after the commands
-// before it.
-func (c *CIR) occupy(op fpu.Operation) {
+// occupy makes the FPU busy for the time the current command takes, after
+// the commands before it.
+func (c *CIR) occupy() {
 	if c.Clock == nil {
 		return
 	}
-	c.busyUntil = max(c.now(), c.busyUntil) + uint64(c.FPU.Cycles(op, c.dynamic))
+	c.busyUntil = max(c.now(), c.busyUntil) + uint64(c.coprocessor().Cycles(c.cmd, c.dynamic))
 }
 
 func (c *CIR) idle() {
@@ -152,7 +175,16 @@ func isOperand(s m68kemu.Size, offset uint32) bool {
 // multiple reports whether the current command is an FMOVEM of data
 // registers, which transfers 12 bytes per register.
 func (c *CIR) multiple() bool {
-	return c.op.MovesRegisters()
+	return c.cmd>>13 >= classLoadRegisters
+}
+
+// registerList returns the register list of an FMOVEM: from the command
+// word, or with bit 11 set from the data register.
+func (c *CIR) registerList() uint8 {
+	if c.cmd&0x0800 != 0 {
+		return uint8(c.dynamic)
+	}
+	return uint8(c.cmd)
 }
 
 // Read implements m68kemu.Device.
@@ -222,15 +254,15 @@ func (c *CIR) command(cmd uint16) {
 		c.exception(uint16(vector))
 		return
 	}
-	op, err := fpu.Decode(cmd)
+	register, err := c.coprocessor().Decode(cmd)
 	if err != nil {
 		c.exception(fLineVector)
 		return
 	}
-	c.op, c.dynamic, c.data = op, 0, nil
-	if op.Register >= 0 {
+	c.cmd, c.register, c.dynamic, c.data = cmd, register, 0, nil
+	if register >= 0 {
 		c.phase = phaseRegister
-		c.response = comeAgain | transferRegister | uint16(op.Register)
+		c.response = comeAgain | transferRegister | uint16(register)
 		return
 	}
 	c.start()
@@ -238,13 +270,13 @@ func (c *CIR) command(cmd uint16) {
 
 // start runs the command once the dynamic register value, if any, is known.
 func (c *CIR) start() {
-	c.op.SetDynamic(c.dynamic)
+	c.inLen, c.outLen = c.coprocessor().Operands(c.cmd, c.dynamic)
 	if c.multiple() {
-		c.registerSelect = uint16(c.op.RegisterList(c.dynamic)) << 8
+		c.registerSelect = uint16(c.registerList()) << 8
 	}
-	if c.op.In > 0 {
+	if c.inLen > 0 {
 		c.phase, c.data = phaseInput, nil
-		c.response = comeAgain | transferPrimitive(c.multiple(), c.op.In)
+		c.response = comeAgain | transferPrimitive(c.multiple(), c.inLen)
 		return
 	}
 	c.execute(nil)
@@ -258,18 +290,35 @@ func transferPrimitive(multiple bool, length int) uint16 {
 }
 
 func (c *CIR) execute(in []byte) {
-	out, err := c.FPU.Execute(c.op, c.dynamic, in)
+	out, err := c.coprocessor().Execute(c.cmd, c.dynamic, in)
 	if err != nil {
 		c.exception(fLineVector)
 		return
 	}
-	c.occupy(c.op)
+	if c.cmd>>13 == classStoreRegisters && c.cmd&0x1000 == 0 {
+		// Execute puts the registers of a predecrement FMOVEM in memory
+		// order, FP0 lowest, for the 68020's coprocessor interface. The
+		// CIR sends them in transfer order, FP7 first, and the 68000
+		// software stores them downwards.
+		reverseRegisters(out)
+	}
+	c.occupy()
 	if len(out) == 0 {
 		c.idle()
 		return
 	}
 	c.phase, c.data = phaseOutput, out
 	c.response = comeAgain | toCPU | transferPrimitive(c.multiple(), len(out))
+}
+
+// reverseRegisters reverses the order of the 12-byte registers in out.
+func reverseRegisters(out []byte) {
+	for i, j := 0, len(out)-12; i < j; i, j = i+12, j-12 {
+		var tmp [12]byte
+		copy(tmp[:], out[i:i+12])
+		copy(out[i:i+12], out[j:j+12])
+		copy(out[j:j+12], tmp[:])
+	}
 }
 
 func (c *CIR) condition(pred uint16) {
@@ -306,7 +355,7 @@ func (c *CIR) writeOperand(size int, value uint32) {
 			c.start()
 		}
 	case phaseInput:
-		if len(c.data) >= c.op.In {
+		if len(c.data) >= c.inLen {
 			c.execute(c.data)
 		}
 	case phaseRestore:

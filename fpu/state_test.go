@@ -330,8 +330,8 @@ func TestDecodeRejectsUndefinedCommands(t *testing.T) {
 		command(classRegister, 0, 0, 0x40), // 68040 opmode
 		command(classLoadControl, 0, 0, 0), // empty control register list
 	} {
-		if _, err := Decode(cmd); !errors.Is(err, ErrUnimplemented) {
-			t.Fatalf("Decode(%04x) error %v, want ErrUnimplemented", cmd, err)
+		if _, err := decodeFor(MC68882, cmd); !errors.Is(err, ErrUnimplemented) {
+			t.Fatalf("decode(%04x) error %v, want ErrUnimplemented", cmd, err)
 		}
 	}
 }

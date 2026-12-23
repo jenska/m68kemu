@@ -19,14 +19,14 @@ type Coprocessor struct {
 	// The CPU asks Decode, Operands, Execute and Cycles about the same
 	// command word in turn; decode keeps the last result for them.
 	decoded bool
-	op      Operation
+	op      operation
 	err     error
 }
 
-// decode returns Decode(cmd), which depends on cmd alone.
-func (c *Coprocessor) decode(cmd uint16) (Operation, error) {
+// decode returns the decoded cmd, which depends on cmd alone.
+func (c *Coprocessor) decode(cmd uint16) (operation, error) {
 	if !c.decoded || c.op.Command != cmd {
-		c.op, c.err = DecodeFor(c.model, cmd)
+		c.op, c.err = decodeFor(c.model, cmd)
 		c.decoded = true
 	}
 	return c.op, c.err
@@ -39,7 +39,7 @@ func (c *Coprocessor) Decode(cmd uint16) (int, error) {
 
 func (c *Coprocessor) Operands(cmd uint16, dynamic uint32) (int, int) {
 	op, _ := c.decode(cmd)
-	op.SetDynamic(dynamic)
+	op.setDynamic(dynamic)
 	return op.In, op.Out
 }
 
@@ -47,7 +47,7 @@ func (c *Coprocessor) Operands(cmd uint16, dynamic uint32) (int, int) {
 // the CPU.
 func (c *Coprocessor) Cycles(cmd uint16, dynamic uint32) uint32 {
 	op, _ := c.decode(cmd)
-	return uint32(c.FPU.Cycles(op, dynamic))
+	return uint32(c.FPU.cycles(op, dynamic))
 }
 
 func (c *Coprocessor) Execute(cmd uint16, dynamic uint32, in []byte) ([]byte, error) {
@@ -55,8 +55,8 @@ func (c *Coprocessor) Execute(cmd uint16, dynamic uint32, in []byte) ([]byte, er
 	if err != nil {
 		return nil, err
 	}
-	op.SetDynamic(dynamic)
-	out, err := c.FPU.Execute(op, dynamic, in)
+	op.setDynamic(dynamic)
+	out, err := c.FPU.execute(op, dynamic, in)
 	if err == nil && cmd>>13 == classStoreRegisters && cmd&0x1000 == 0 {
 		// Predecrement FMOVEM sends FP7 first, as the CIR protocol does;
 		// the CPU writes the operand upwards from the decremented address,

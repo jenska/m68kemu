@@ -22,15 +22,15 @@ func doubleBytes(v float64) []byte {
 // run decodes and executes cmd.
 func run(t *testing.T, f *FPU, cmd uint16, dynamic uint32, in []byte) []byte {
 	t.Helper()
-	op, err := Decode(cmd)
+	op, err := decodeFor(MC68882, cmd)
 	if err != nil {
-		t.Fatalf("Decode(%04x): %v", cmd, err)
+		t.Fatalf("decode(%04x): %v", cmd, err)
 	}
-	op.SetDynamic(dynamic)
+	op.setDynamic(dynamic)
 	if len(in) != op.In {
 		t.Fatalf("command %04x takes %d bytes, test passes %d", cmd, op.In, len(in))
 	}
-	out, err := f.Execute(op, dynamic, in)
+	out, err := f.execute(op, dynamic, in)
 	if err != nil {
 		t.Fatalf("Execute(%04x): %v", cmd, err)
 	}

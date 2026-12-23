@@ -1,6 +1,7 @@
 package cir_test
 
 import (
+	"encoding/binary"
 	"math"
 	"testing"
 
@@ -319,7 +320,7 @@ func TestCIRRestore(t *testing.T) {
 	if r := io.read(m68kemu.Word, 0x06); r != 0x1f18 {
 		t.Fatalf("restore CIR = %04x, want the accepted format 1f18", r)
 	}
-	if hdr := f.FrameHeader(); hdr != 0x1f180000 {
+	if hdr := binary.BigEndian.Uint32(f.Save()); hdr != 0x1f180000 {
 		t.Fatalf("FPU frame header after restoring an idle frame = %08x", hdr)
 	}
 
@@ -333,7 +334,7 @@ func TestCIRRestore(t *testing.T) {
 
 	f.FPCR = 0x10
 	io.write(m68kemu.Word, 0x06, 0x0000) // null frame
-	if f.FPCR != 0 || f.FrameHeader() != 0 {
+	if f.FPCR != 0 || binary.BigEndian.Uint32(f.Save()) != 0 {
 		t.Fatalf("a null frame should reset the FPU")
 	}
 }
@@ -379,5 +380,39 @@ func TestCIRBusy(t *testing.T) {
 	clock = 10 // a CPU reset restarts the clock
 	if r := response(); r == 0x8900 {
 		t.Fatalf("after the clock went backwards: response %04x, want idle", r)
+	}
+}
+
+// TestCIRFmovemTransferOrder checks that FMOVEM sends the registers in
+// transfer order: FP0 first after postincrement and control modes, FP7
+// first in the predecrement mode.
+func TestCIRFmovemTransferOrder(t *testing.T) {
+	f := fpu.New(fpu.MC68881)
+	io := cirIO{t, cir.New(f, cirBase)}
+	for reg, v := range []uint32{1, 2} {
+		io.write(m68kemu.Word, 0x0a, 0x4000|uint32(reg)<<7) // FMOVE.L #v,FPreg
+		io.writeLong(0x10, v)
+	}
+	one := []uint32{0x3fff0000, 0x80000000, 0}
+	two := []uint32{0x40000000, 0x80000000, 0}
+	for _, tt := range []struct {
+		name string
+		cmd  uint32
+		want [][]uint32
+	}{
+		{"FMOVEM.X FP0/FP1,(A0)", 0xf0c0, [][]uint32{one, two}},
+		{"FMOVEM.X FP0/FP1,-(A0)", 0xe003, [][]uint32{two, one}},
+	} {
+		io.write(m68kemu.Word, 0x0a, tt.cmd)
+		if r := io.read(m68kemu.Word, 0); r != 0xa10c {
+			t.Fatalf("%s: response = %04x, want transfer multiple to the CPU (a10c)", tt.name, r)
+		}
+		for i, want := range tt.want {
+			for j, w := range want {
+				if got := io.read(m68kemu.Long, 0x10); got != w {
+					t.Fatalf("%s: register %d long %d = %08x, want %08x", tt.name, i, j, got, w)
+				}
+			}
+		}
 	}
 }

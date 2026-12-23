@@ -8,11 +8,11 @@ import (
 // run040 decodes and executes cmd on an MC68040 FPU.
 func run040(t *testing.T, f *FPU, cmd uint16, in []byte) {
 	t.Helper()
-	op, err := DecodeFor(MC68040, cmd)
+	op, err := decodeFor(MC68040, cmd)
 	if err != nil {
 		t.Fatalf("DecodeFor(MC68040, %04x): %v", cmd, err)
 	}
-	if _, err := f.Execute(op, 0, in); err != nil {
+	if _, err := f.execute(op, 0, in); err != nil {
 		t.Fatalf("Execute(%04x): %v", cmd, err)
 	}
 }
@@ -48,7 +48,7 @@ func TestRoundingOpmodes040(t *testing.T) {
 			t.Errorf("%s: %v, want %v", tt.name, got, tt.want)
 		}
 	}
-	if _, err := Decode(command(0, 1, 0, 0x62)); !errors.Is(err, ErrUnimplemented) {
+	if _, err := decodeFor(MC68882, command(0, 1, 0, 0x62)); !errors.Is(err, ErrUnimplemented) {
 		t.Errorf("FSADD on an MC68882 decodes: %v", err)
 	}
 }
