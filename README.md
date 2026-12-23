@@ -113,8 +113,10 @@ code sees its write only after a branch, jump, exception or SR write, which
 empty the queue. `SetPC`, and `SetRegisters` with a new PC or SR, empty it
 too, so load new code at the PC before starting there or call `SetPC`
 afterwards. The bus sees the prefetches, also of the word after a branch.
-Where the real CPU fetches a further word before an instruction's last
-write, the emulator does not.
+The order of an instruction's writes and its last prefetches follows the
+real CPU: an instruction that reads, modifies and writes memory, such as
+`ADDQ.W #1,(A0)`, also fetches the word two ahead before its write, while
+`MOVE.W (A1),$xxxxxxxx.L` writes before it fetches even the next opcode.
 
 The MC68010 adds the VBR, SFC and DFC registers, the instructions MOVEC,
 MOVES, RTD and MOVE CCR,<ea>, a privileged MOVE SR,<ea>, and exception stack

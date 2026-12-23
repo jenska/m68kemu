@@ -148,10 +148,14 @@ Atari ST. None of them is scheduled yet.
 * **Bus arbitration (BR/BG)** (done): the blitter of the Mega ST and STE
   and the DMA chip take the bus from the CPU with `Bus.Hold`, which keeps
   the CPU off the bus for a number of cycles.
-* **The MC68000's further prefetch:** some instructions prefetch one word
-  further at the end, before their last write, and the address error frame
-  has exact contents that depend on the prefetch. Neither is modelled; a few
-  copy protections and CPU test programs check them.
+* **The MC68000's further prefetch** (done): the instructions that fetch
+  the word two ahead of the next instruction before their writes, and MOVE
+  to an absolute long address, which writes before it fetches the next
+  opcode, follow the bus cycles of the SingleStepTests 68000 suite.
+* **The MC68000's address error frame:** its exact contents (the access
+  address, the instruction register and the PC) depend on the prefetch and
+  on how far the faulting instruction got. A few copy protections and CPU
+  test programs check them.
 * **The RESET instruction:** it calls `Bus.Reset`, the same as a cold start.
   Devices that react to the reset pulse differently need a hook of their own.
 

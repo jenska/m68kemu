@@ -64,8 +64,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
 - A save state of an unknown format version is reported with
   `ErrStateCorrupt`
 - The CPU's save state has format version 2, which adds the end of a bus
-  hold. `LoadState` still reads version 1; earlier releases cannot read
-  version 2
+  hold and the MC68000's further prefetched word. `LoadState` still reads
+  version 1; earlier releases cannot read version 2
+- The MC68000 prefetches the word two ahead of the next instruction where
+  the real CPU does, as the bus cycles of the SingleStepTests 68000 suite
+  show. The instructions that read, modify and write a memory operand,
+  Scc, MOVE from SR, MOVE to -(An), ABCD, SBCD, ADDX and SUBX with -(An),
+  and PEA but for absolute addresses fetch it before their write, so they
+  do not change it for the next instruction; ADDX.L and SUBX.L fetch it
+  between the two words they write. MOVE from memory to an absolute long
+  address writes before it fetches the next opcode, so it does change the
+  next instruction. Before, every instruction fetched the next opcode
+  before its writes and the word after it afterwards
 - On the MC68000 and MC68010 an autovectored interrupt is acknowledged in
   step with the E clock, as the device asserts VPA for it: it takes 6 cycles
   more than before, and a wait of 0 to 9 cycles for the next E clock period

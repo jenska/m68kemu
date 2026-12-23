@@ -149,6 +149,9 @@ type opcodeMeta struct {
 	dstMode  uint8
 	dstIndex uint8
 	opSize   Size
+	// prefetchOrder is when the MC68000 prefetches, for this opcode, the
+	// word two ahead of the next instruction relative to its operand writes.
+	prefetchOrder prefetchOrder
 }
 
 func init() {
@@ -174,6 +177,8 @@ func init() {
 			dstMode:  uint8(dstMode),
 			dstIndex: uint8(dstIndex),
 			opSize:   opSizes[(ir>>6)&0x3],
+
+			prefetchOrder: prefetchOrderOf(ir),
 		}
 	}
 }
@@ -238,7 +243,7 @@ func (ea *eaRegisterIndirect) read() (uint32, error) {
 }
 
 func (ea *eaRegisterIndirect) write(v uint32) error {
-	return ea.cpu.write(ea.size, ea.address, v)
+	return ea.cpu.writeOperand(ea.size, ea.address, v)
 }
 
 func (ea *eaRegisterIndirect) computedAddress() uint32 {
@@ -339,7 +344,7 @@ func (ea *eaAbsolute) read() (uint32, error) {
 }
 
 func (ea *eaAbsolute) write(v uint32) error {
-	return ea.cpu.write(ea.size, ea.address, v)
+	return ea.cpu.writeOperand(ea.size, ea.address, v)
 }
 
 func (ea *eaAbsolute) computedAddress() uint32 {

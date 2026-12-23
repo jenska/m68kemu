@@ -136,8 +136,9 @@ func TestHoldSurvivesSaveState(t *testing.T) {
 		t.Errorf("NOP after LoadState took %d cycles, want %d", got, 500+4)
 	}
 
-	// A version 1 state, which ends before the hold, loads without one.
-	v1 := bytes.Clone(saved.Bytes()[:saved.Len()-8])
+	// A version 1 state, which ends before the hold and the queued word,
+	// loads without them.
+	v1 := bytes.Clone(saved.Bytes()[:saved.Len()-8-3])
 	v1[4+len("m68kemu.CPU")] = 1
 	old, _ := newEnvironmentFor(t, M68000)
 	if err := old.LoadState(bytes.NewReader(v1)); err != nil {

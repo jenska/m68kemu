@@ -698,7 +698,7 @@ func extendOperands(cpu *CPU, size Size) (extendOperand, extendOperand, error) {
 
 	return extendOperand{value: srcVal}, extendOperand{
 		value: dstVal,
-		write: func(v uint32) error { return cpu.write(size, dstAddr, v) },
+		write: func(v uint32) error { return cpu.writeOperand(size, dstAddr, v) },
 	}, nil
 }
 
@@ -918,7 +918,7 @@ func bcdOperands(cpu *CPU) (bcdOperand, bcdOperand, error) {
 	return bcdOperand{value: byte(srcValue)}, bcdOperand{
 		value: byte(dstValue),
 		write: func(v byte) error {
-			return cpu.write(Byte, destAddr, uint32(v))
+			return cpu.writeOperand(Byte, destAddr, uint32(v))
 		},
 	}, nil
 }

@@ -122,6 +122,8 @@ type cpuState struct {
 	hasScheduler    bool
 	now, carry      uint64
 	busFreeAt       uint64
+	aheadValid      bool
+	aheadWord       uint16
 }
 
 // state lists the fields of the save state. When loading, st holds the
@@ -165,6 +167,8 @@ func (st *cpuState) state(s *state.Stream) {
 	}
 	if s.Version() >= 2 {
 		s.U64(&st.busFreeAt)
+		s.Bool(&st.aheadValid)
+		s.U16(&st.aheadWord)
 	}
 }
 
@@ -216,6 +220,8 @@ func (cpu *CPU) saveState() ([]byte, error) {
 		busy:            cpu.coprocessorBusy,
 		devices:         make([][]byte, len(cpu.bus.devices)),
 		busFreeAt:       cpu.busFreeAt,
+		aheadValid:      cpu.aheadValid && cpu.prefetchValid && !cpu.flowChanged,
+		aheadWord:       cpu.aheadWord,
 	}
 	ic := cpu.interrupts
 	ic.mu.Lock()
@@ -300,6 +306,8 @@ func (cpu *CPU) loadState(data []byte) error {
 	cpu.halted = st.halted
 	cpu.prefetchValid = st.prefetchValid && cpu.prefetch
 	cpu.prefetchAddress, cpu.prefetchWord = st.prefetchAddress, st.prefetchWord
+	cpu.aheadValid = st.aheadValid && cpu.prefetchValid
+	cpu.aheadWord = st.aheadWord
 	cpu.flowChanged = false
 	cpu.loop = st.loop
 	cpu.coprocessorBusy = st.busy

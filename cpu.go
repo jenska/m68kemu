@@ -505,9 +505,10 @@ type (
 		traceSuppressed bool
 		// prefetch is set on the MC68000, whose prefetch queue holds the
 		// instruction word after the one being used: prefetchValid,
-		// prefetchAddress and prefetchWord (see prefetchedWord). An
-		// instruction that changes the program flow or writes the SR sets
-		// flowChanged, which empties the queue.
+		// prefetchAddress and prefetchWord (see prefetchedWord), and, after
+		// some instructions, the word after that: aheadValid and aheadWord
+		// (see writeOperand). An instruction that changes the program flow
+		// or writes the SR sets flowChanged, which empties the queue.
 		// loopCapable is set on the MC68010, which runs DBcc loops in loop
 		// mode (see cpu_loopmode.go). While a loop runs, the CPU steps
 		// through executeNextDebug.
@@ -517,6 +518,8 @@ type (
 		prefetchValid   bool
 		prefetchAddress uint32
 		prefetchWord    uint16
+		aheadValid      bool
+		aheadWord       uint16
 		// stepDirty is set once the current step records any of the
 		// step-local state below, which resetStepDebugState clears.
 		stepDirty bool
@@ -1898,12 +1901,17 @@ func (cpu *CPU) fetchOpcode() (uint16, error) {
 			pc&1 == 0 && uint64(idx)+4 <= uint64(len(cpu.code.mem)) {
 			mem := cpu.code.mem[idx : idx+4]
 			opcode = cpu.prefetchWord
+			next := uint16(mem[2])<<8 | uint16(mem[3])
 			if !cpu.prefetchValid || cpu.prefetchAddress != pc || cpu.flowChanged {
 				opcode = uint16(mem[0])<<8 | uint16(mem[1])
 				cpu.flowChanged = false
 				cpu.prefetchValid = true
+				cpu.aheadValid = false
+			} else if cpu.aheadValid {
+				next = cpu.aheadWord
+				cpu.aheadValid = false
 			}
-			cpu.prefetchWord = uint16(mem[2])<<8 | uint16(mem[3])
+			cpu.prefetchWord = next
 			cpu.prefetchAddress = pc + uint32(Word)
 		} else {
 			var err error
@@ -2151,10 +2159,11 @@ func (cpu *CPU) popPrefetched(s Size) (uint32, error) {
 // the word it prefetched. A jump, branch, exception or SR write empties the
 // queue (see flowChanged), and the CPU then reads the target again.
 //
-// The real CPU prefetches one word further at the end of some instructions
-// before their last write; that is not modelled. A prefetch that fails (a bus
-// error, say, past the end of memory) is not reported: the word is read
-// again, and the fault taken, when the CPU uses it.
+// Some instructions fetch the word after that before their writes (see
+// writeOperand); the queue then holds it, and it is not read again. A
+// prefetch that fails (a bus error, say, past the end of memory) is not
+// reported: the word is read again, and the fault taken, when the CPU uses
+// it.
 func (cpu *CPU) prefetchedWord(pc uint32) (uint16, error) {
 	// The common case: pc and the word after it are in the cached code page,
 	// without wait states, and the CPU is not tracing.
@@ -2163,12 +2172,17 @@ func (cpu *CPU) prefetchedWord(pc uint32) (uint16, error) {
 		uint64(idx)+4 <= uint64(len(cpu.code.mem)) {
 		mem := cpu.code.mem[idx : idx+4]
 		w := cpu.prefetchWord
+		next := uint16(mem[2])<<8 | uint16(mem[3])
 		if !cpu.prefetchValid || cpu.prefetchAddress != pc || cpu.flowChanged {
 			w = uint16(mem[0])<<8 | uint16(mem[1])
 			cpu.flowChanged = false
 			cpu.prefetchValid = true
+			cpu.aheadValid = false
+		} else if cpu.aheadValid {
+			next = cpu.aheadWord // fetched before the last instruction's writes
+			cpu.aheadValid = false
 		}
-		cpu.prefetchWord = uint16(mem[2])<<8 | uint16(mem[3])
+		cpu.prefetchWord = next
 		cpu.prefetchAddress = pc + uint32(Word)
 		return w, nil
 	}
@@ -2184,6 +2198,7 @@ func (cpu *CPU) prefetchedWordSlow(pc uint32) (uint16, error) {
 	}
 	w := cpu.prefetchWord
 	if !cpu.prefetchValid || cpu.prefetchAddress != pc {
+		cpu.aheadValid = false
 		var ok bool
 		if w, ok = cpu.readProgramFastWord(pc); !ok {
 			value, err := cpu.readProgram(Word, pc)
@@ -2196,17 +2211,14 @@ func (cpu *CPU) prefetchedWordSlow(pc uint32) (uint16, error) {
 	}
 
 	next := pc + uint32(Word)
-	if v, ok := cpu.readProgramFastWord(next); ok {
+	if cpu.aheadValid {
+		cpu.aheadValid = false
+		cpu.prefetchWord = cpu.aheadWord
+	} else if v, ok := cpu.prefetchQueueWord(next); ok {
 		cpu.prefetchWord = v
 	} else {
-		fault := cpu.fault
-		value, err := cpu.readProgram(Word, next)
-		if err != nil {
-			cpu.fault = fault
-			cpu.prefetchValid = false
-			return cpu.usePrefetched(w), nil
-		}
-		cpu.prefetchWord = uint16(value)
+		cpu.prefetchValid = false
+		return cpu.usePrefetched(w), nil
 	}
 	cpu.prefetchAddress, cpu.prefetchValid = next, true
 	return cpu.usePrefetched(w), nil

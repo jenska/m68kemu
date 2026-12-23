@@ -371,7 +371,8 @@ func pea(cpu *CPU) error {
 		return err
 	}
 
-	return cpu.push(Long, src.computedAddress())
+	cpu.regs.A[7] -= uint32(Long)
+	return cpu.writeOperand(Long, cpu.regs.A[7], src.computedAddress())
 }
 
 // leaPeaCycleCalculator returns LEA's time per mode plus extra (8 for PEA's
