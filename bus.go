@@ -1,6 +1,9 @@
 package m68kemu
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
 
 // Device represents a memory-mapped peripheral on the address bus.
 // Implementations must be safe for repeated Reset calls.
@@ -438,7 +441,7 @@ func (d *mappedDevice) containsAccess(size Size, address uint32) bool {
 func peekDevice(dev Device, size Size, address uint32) (uint32, error) {
 	peekable, ok := dev.(PeekDevice)
 	if !ok {
-		return 0, fmt.Errorf("peek unsupported at %08x", address)
+		return 0, fmt.Errorf("m68kemu: peek at %08x: %w", address, errors.ErrUnsupported)
 	}
 	return peekable.Peek(size, address)
 }

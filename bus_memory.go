@@ -47,7 +47,7 @@ func (ram *RAM) Read(s Size, address uint32) (uint32, error) {
 		idx := address - ram.offset
 		return uint32(ram.mem[idx])<<24 | uint32(ram.mem[idx+1])<<16 | uint32(ram.mem[idx+2])<<8 | uint32(ram.mem[idx+3]), nil
 	}
-	return 0, fmt.Errorf("unknown size %d", s)
+	return 0, fmt.Errorf("m68kemu: unknown size %d", s)
 }
 
 // Peek is Read: reading RAM has no side effects.

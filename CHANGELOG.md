@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
   line size in the SSW
 - `ExceptionStackFrameFormat4` and `ExceptionStackFrame.EffectiveAddress`,
   which `ReadExceptionStackFrame` fills for the format $3 and $4 frames
+- `ErrStateCorrupt`, which the error of `LoadState` wraps for a save state
+  that ends early, carries extra bytes, holds an impossible value or has an
+  unknown format version. Before, callers could not test for it
 
 ### Removed
 
@@ -41,6 +44,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
 - A `cir.CIR` decodes commands for its FPU's model, as the 68020 path
   does, instead of always for the MC68882. This only matters for an
   MC68040 FPU behind a CIR, which now accepts the MC68040 opmodes
+- Error messages start with the package name and are lower case:
+  `BusError` and `AddressError` read `m68kemu: bus error at 00040000`
+  and `m68kemu: address error at …` instead of `BusError at …`. Test for
+  errors with `errors.Is` and `errors.As`, not by their text
+- `Bus.Peek` of a device without `Peek`, and disassembly from a bus
+  without it, return an error wrapping `errors.ErrUnsupported`
+- A save state of an unknown format version is reported with
+  `ErrStateCorrupt`
 
 ### Fixed
 

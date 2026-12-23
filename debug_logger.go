@@ -1,6 +1,7 @@
 package m68kemu
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -132,7 +133,7 @@ func DisassembleMemoryRange(bus AddressBus, start uint32, length uint32) ([]Disa
 
 		size := uint32(len(line.Bytes))
 		if size == 0 {
-			return lines, fmt.Errorf("decoded zero-length instruction at %08x", address)
+			return lines, fmt.Errorf("m68kemu: decoded zero-length instruction at %08x", address)
 		}
 
 		address = (address + size) & mask
@@ -160,7 +161,7 @@ func decodeInstruction(bus AddressBus, address uint32) (*m68kdasm.Instruction, e
 		Peek(Size, uint32) (uint32, error)
 	})
 	if !ok {
-		return nil, fmt.Errorf("address bus does not support Peek")
+		return nil, fmt.Errorf("m68kemu: disassembly needs a bus with Peek: %w", errors.ErrUnsupported)
 	}
 
 	mask := addressMaskOf(bus)

@@ -23,7 +23,7 @@ import (
 
 // ErrCorrupt reports a save state that ends early, carries extra bytes or
 // holds an impossible value.
-var ErrCorrupt = errors.New("corrupt save state")
+var ErrCorrupt = errors.New("m68kemu: corrupt save state")
 
 // Stream saves values to a save state or loads them from one. Each method
 // takes a pointer to the value: saving reads it, loading writes it. After
@@ -48,7 +48,8 @@ func Save(tag string, version uint8, fields func(*Stream)) ([]byte, error) {
 
 // Load reads data, a save state of the part tag, into the fields that
 // fields lists. The format version must not exceed maxVersion. Load fails
-// if data is corrupt or has bytes left over.
+// with an error wrapping ErrCorrupt if data is corrupt, has bytes left over
+// or has another version.
 func Load(data []byte, tag string, maxVersion uint8, fields func(*Stream)) error {
 	s := &Stream{loading: true, buf: data}
 	var got string
@@ -62,7 +63,7 @@ func Load(data []byte, tag string, maxVersion uint8, fields func(*Stream)) error
 		return s.err
 	}
 	if s.version == 0 || s.version > maxVersion {
-		return fmt.Errorf("unsupported %s save state version %d", tag, s.version)
+		return fmt.Errorf("%w: %s version %d, not 1 to %d", ErrCorrupt, tag, s.version, maxVersion)
 	}
 	fields(s)
 	if s.err == nil && len(s.buf) != 0 {

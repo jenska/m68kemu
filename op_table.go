@@ -83,7 +83,7 @@ func (b *tableBuilder) fill(ins instruction, match, mask uint16, eaMask uint16, 
 		index := match | value
 		if validEA(index, eaMask) {
 			if b.set.handlers[index] != nil && !overwrite {
-				panic(fmt.Errorf("instruction 0x%04x already registered (existing %p new %p)", index, b.set.handlers[index], ins))
+				panic(fmt.Errorf("m68kemu: instruction 0x%04x already registered (existing %p new %p)", index, b.set.handlers[index], ins))
 			}
 			b.set.handlers[index] = ins
 			if calc != nil {

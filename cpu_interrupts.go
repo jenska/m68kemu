@@ -56,7 +56,7 @@ func (ic *interruptController) above(mask uint8) bool {
 
 func (ic *interruptController) request(level, vector uint8) error {
 	if level > 7 {
-		return fmt.Errorf("invalid interrupt level %d", level)
+		return fmt.Errorf("m68kemu: invalid interrupt level %d", level)
 	}
 	if level == 0 {
 		return nil

@@ -2,7 +2,6 @@ package m68kemu
 
 import (
 	"errors"
-	"strings"
 	"testing"
 )
 
@@ -81,7 +80,7 @@ func TestBusAddDeviceAndMappedHelpers(t *testing.T) {
 	if !ok {
 		t.Fatalf("mapped device does not expose Peek")
 	}
-	if _, err := peekable.Peek(Byte, 0x1002); err == nil || !strings.Contains(err.Error(), "peek unsupported") {
+	if _, err := peekable.Peek(Byte, 0x1002); !errors.Is(err, errors.ErrUnsupported) {
 		t.Fatalf("Peek error = %v, want unsupported peek error", err)
 	}
 	if _, err := peekable.Peek(Byte, 0x0fff); err == nil {
@@ -170,13 +169,13 @@ func TestCPUUtilityHelpersAndFetchFaultCoverage(t *testing.T) {
 		t.Fatalf("Scheduler getter did not return installed scheduler")
 	}
 
-	if got := AddressError(0x1234).Error(); got != "AddressError at 00001234" {
+	if got := AddressError(0x1234).Error(); got != "m68kemu: address error at 00001234" {
 		t.Fatalf("AddressError string = %q", got)
 	}
-	if got := BusError(0xabcd).Error(); got != "BusError at 0000abcd" {
+	if got := BusError(0xabcd).Error(); got != "m68kemu: bus error at 0000abcd" {
 		t.Fatalf("BusError string = %q", got)
 	}
-	if got := (BreakpointHit{Address: 0x10, Type: BreakpointWrite}).Error(); got != "breakpoint hit at 00000010 (write)" {
+	if got := (BreakpointHit{Address: 0x10, Type: BreakpointWrite}).Error(); got != "m68kemu: breakpoint hit at 00000010 (write)" {
 		t.Fatalf("BreakpointHit string = %q", got)
 	}
 	if got := BreakpointType(99).String(); got != "unknown" {

@@ -648,15 +648,15 @@ func (cpu *CPU) String() string {
 }
 
 func (ae AddressError) Error() string {
-	return fmt.Sprintf("AddressError at %08x", uint32(ae))
+	return fmt.Sprintf("m68kemu: address error at %08x", uint32(ae))
 }
 
 func (be BusError) Error() string {
-	return fmt.Sprintf("BusError at %08x", uint32(be))
+	return fmt.Sprintf("m68kemu: bus error at %08x", uint32(be))
 }
 
 func (bh BreakpointHit) Error() string {
-	return fmt.Sprintf("breakpoint hit at %08x (%v)", bh.Address, bh.Type)
+	return fmt.Sprintf("m68kemu: breakpoint hit at %08x (%v)", bh.Address, bh.Type)
 }
 
 func (bt BreakpointType) String() string {
@@ -1137,7 +1137,7 @@ func (cpu *CPU) raiseExceptionWithPC(vector uint32, newSR uint16, stackedPC uint
 // vector uses.
 func (cpu *CPU) raiseExceptionFrame(vector uint32, newSR uint16, stackedPC, exceptionPC uint32, frameFormat int, address uint32) error {
 	if vector > 255 {
-		return fmt.Errorf("invalid vector %d", vector)
+		return fmt.Errorf("m68kemu: invalid vector %d", vector)
 	}
 
 	vectorOffset := vector << 2
@@ -1692,7 +1692,7 @@ func (cpu *CPU) RunCycles(budget uint64) error {
 		}
 
 		if cpu.cycles == before {
-			return fmt.Errorf("execution stalled at %04x: cycles not advancing", cpu.regs.PC)
+			return fmt.Errorf("m68kemu: execution stalled at %08x: cycles not advancing", cpu.regs.PC)
 		}
 	}
 	return nil
@@ -2684,7 +2684,7 @@ func ReadExceptionStackFrame(bus AddressBus, sp uint32, format ExceptionStackFra
 			}
 		}
 	default:
-		return ExceptionStackFrame{}, fmt.Errorf("unknown exception stack frame format %d", format)
+		return ExceptionStackFrame{}, fmt.Errorf("m68kemu: unknown exception stack frame format %d", format)
 	}
 	if err != nil {
 		return ExceptionStackFrame{}, err

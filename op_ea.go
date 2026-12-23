@@ -222,7 +222,7 @@ func (ea *eaRegister) write(v uint32) error {
 }
 
 func (ea *eaRegister) computedAddress() uint32 {
-	panic("no address in register addressing mode")
+	panic("m68kemu: no address in register addressing mode")
 }
 
 // -------------------------------------------------------------------
@@ -368,11 +368,11 @@ func (ea *eaImmediate) read() (uint32, error) {
 }
 
 func (ea *eaImmediate) write(v uint32) error {
-	panic("write on immediate addressing mode")
+	panic("m68kemu: write in immediate addressing mode")
 }
 
 func (ea *eaImmediate) computedAddress() uint32 {
-	panic("no adress in immediate addressing mode")
+	panic("m68kemu: no address in immediate addressing mode")
 }
 
 // -------------------------------------------------------------------
@@ -394,7 +394,7 @@ func (ea *eaStatusRegister) write(v uint32) error {
 }
 
 func (ea *eaStatusRegister) computedAddress() uint32 {
-	panic("no adress in status register addressing mode")
+	panic("m68kemu: no address in status register addressing mode")
 }
 
 // -------------------------------------------------------------------

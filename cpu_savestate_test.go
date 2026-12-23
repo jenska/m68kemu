@@ -277,9 +277,22 @@ func TestLoadStateRejectsCorruptData(t *testing.T) {
 	cpu := stateMachines[0].build(t)
 	saved := saveState(t, cpu)
 	before := saveState(t, cpu)
-	for _, data := range [][]byte{nil, saved[:len(saved)/2], append(append([]byte{}, saved...), 0)} {
-		if err := cpu.LoadState(bytes.NewReader(data)); err == nil {
-			t.Fatalf("LoadState of %d bytes succeeded", len(data))
+	// The format version follows the tag, a 4-byte length and "m68kemu.CPU".
+	const versionAt = 4 + len("m68kemu.CPU")
+	newer := bytes.Clone(saved)
+	newer[versionAt]++
+	tests := []struct {
+		name string
+		data []byte
+	}{
+		{"empty", nil},
+		{"truncated", saved[:len(saved)/2]},
+		{"trailing byte", append(bytes.Clone(saved), 0)},
+		{"unknown version", newer},
+	}
+	for _, tt := range tests {
+		if err := cpu.LoadState(bytes.NewReader(tt.data)); !errors.Is(err, m68kemu.ErrStateCorrupt) {
+			t.Errorf("LoadState(%s) = %v, want ErrStateCorrupt", tt.name, err)
 		}
 	}
 	if !bytes.Equal(saveState(t, cpu), before) {

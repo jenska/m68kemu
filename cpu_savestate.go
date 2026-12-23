@@ -28,6 +28,12 @@ import (
 // coprocessors and the same devices on the bus, in the same order. On an
 // error it leaves the CPU, the coprocessors and the devices as they were.
 
+// ErrStateCorrupt reports a save state that LoadState cannot read: it ends
+// early, carries extra bytes, holds an impossible value or has a format
+// version this build does not know. The UnmarshalBinary methods of RAM and
+// of the fpu, mmu and cir types report it too.
+var ErrStateCorrupt = state.ErrCorrupt
+
 // ErrStateMismatch reports a save state made by a CPU that is built
 // differently: another model, or other coprocessors or devices.
 var ErrStateMismatch = errors.New("m68kemu: the save state does not fit this CPU")
