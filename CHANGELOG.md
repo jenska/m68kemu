@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
 - `ErrStateCorrupt`, which the error of `LoadState` wraps for a save state
   that ends early, carries extra bytes, holds an impossible value or has an
   unknown format version. Before, callers could not test for it
+- `CPU.RemoveBreakpoint`. Before, a breakpoint could only be replaced, so
+  a halting execute breakpoint could not be stepped past and the CPU
+  stayed on its slower debug path
 
 ### Removed
 

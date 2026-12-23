@@ -343,7 +343,8 @@ type (
 		OnWrite bool
 		// Halt makes the triggering Step return a BreakpointHit without
 		// completing the instruction. An execute breakpoint with Halt
-		// triggers again on the next Step: to go on, replace it.
+		// triggers again on the next Step: to go on, remove it with
+		// CPU.RemoveBreakpoint.
 		Halt bool
 		// Callback, if set, is called first when the breakpoint
 		// triggers. An error it returns ends the Step as Halt does, with
@@ -929,14 +930,26 @@ func (cpu *CPU) RequestInterrupt(level, vector uint8) error {
 	return cpu.interrupts.request(level, vector)
 }
 
-// AddBreakpoint adds bp, replacing any breakpoint at the same address. To
-// disable a breakpoint, add one at its address with no On flag set. While
-// any breakpoint is set, the CPU runs on its slower debug path.
+// AddBreakpoint adds bp, replacing any breakpoint at the same address.
+// While any breakpoint is set, the CPU runs on its slower debug path.
 func (cpu *CPU) AddBreakpoint(bp Breakpoint) {
 	if cpu.breakpoints == nil {
 		cpu.breakpoints = make(map[uint32]Breakpoint)
 	}
 	cpu.breakpoints[bp.Address] = bp
+	cpu.refreshRunModes()
+}
+
+// RemoveBreakpoint removes the breakpoint at address, if there is one. Once
+// the last breakpoint is gone, the CPU leaves its debug path again.
+func (cpu *CPU) RemoveBreakpoint(address uint32) {
+	if _, ok := cpu.breakpoints[address]; !ok {
+		return
+	}
+	delete(cpu.breakpoints, address)
+	if len(cpu.breakpoints) == 0 {
+		cpu.breakpoints = nil // the fast paths test for nil
+	}
 	cpu.refreshRunModes()
 }
 

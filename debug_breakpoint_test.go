@@ -52,6 +52,39 @@ func TestExecuteBreakpointHaltsStep(t *testing.T) {
 	}
 }
 
+func TestRemoveBreakpointLetsStepGoOn(t *testing.T) {
+	helper := newStepTestHelper(t)
+	helper.LoadAssembly("MOVEQ #1,D0\nMOVEQ #2,D1\n")
+	cpu := helper.cpu
+	start := cpu.regs.PC
+	cpu.AddBreakpoint(Breakpoint{Address: start, OnExecute: true, Halt: true})
+	cpu.AddBreakpoint(Breakpoint{Address: start + 2, OnExecute: true, Halt: true})
+
+	if _, ok := errors.AsType[BreakpointHit](cpu.Step()); !ok {
+		t.Fatal("Step() at the breakpoint did not return a BreakpointHit")
+	}
+	cpu.RemoveBreakpoint(start)
+	cpu.RemoveBreakpoint(0x7000) // no breakpoint there: nothing happens
+	if err := cpu.Step(); err != nil {
+		t.Fatalf("Step() after RemoveBreakpoint = %v, want nil", err)
+	}
+	if cpu.regs.D[0] != 1 || cpu.regs.PC != start+2 {
+		t.Fatalf("after Step D0 = %d, PC = %08x, want 1, %08x", cpu.regs.D[0], cpu.regs.PC, start+2)
+	}
+	if !cpu.debugActive {
+		t.Error("debugActive = false with a breakpoint left, want true")
+	}
+
+	cpu.RemoveBreakpoint(start + 2)
+	if cpu.breakpoints != nil || cpu.debugActive || !cpu.fastFetch {
+		t.Errorf("after removing the last breakpoint: breakpoints = %v, debugActive = %v, fastFetch = %v; want nil, false, true",
+			cpu.breakpoints, cpu.debugActive, cpu.fastFetch)
+	}
+	if err := cpu.Step(); err != nil || cpu.regs.D[1] != 2 {
+		t.Fatalf("Step() = %v with D1 = %d, want nil and 2", err, cpu.regs.D[1])
+	}
+}
+
 func TestWatchpointFiresOnWrite(t *testing.T) {
 	cpu, ram := newEnvironment(t)
 
