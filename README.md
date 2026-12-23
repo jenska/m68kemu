@@ -291,6 +291,15 @@ func (b *blitter) Write(size m68kemu.Size, address, value uint32) error {
 }
 ```
 
+The RESET instruction calls `Reset` on every device, the same as
+`bus.Reset()` at a cold start. A device that the reset pulse affects
+differently, or not at all, implements `ResetInstructionDevice`; RESET then
+calls its `ResetInstruction` instead:
+
+```go
+func (c *rtc) ResetInstruction() {} // the battery-backed clock keeps running
+```
+
 ### Cycle Scheduler
 
 Machine devices can follow CPU time by attaching a scheduler:

@@ -156,8 +156,9 @@ Atari ST. None of them is scheduled yet.
   address, the instruction register and the PC) depend on the prefetch and
   on how far the faulting instruction got. A few copy protections and CPU
   test programs check them.
-* **The RESET instruction:** it calls `Bus.Reset`, the same as a cold start.
-  Devices that react to the reset pulse differently need a hook of their own.
+* **The RESET instruction** (done): it calls `Reset` on every device, the
+  same as `Bus.Reset` at a cold start, but `ResetInstruction` on a
+  `ResetInstructionDevice`, which the reset pulse affects differently.
 
 ### 8. Accuracy of the later models
 

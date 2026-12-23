@@ -28,7 +28,8 @@ type Device interface {
 	// Write stores the low s bytes of value at address; it must ignore
 	// the bits above them.
 	Write(s Size, address uint32, value uint32) error
-	// Reset is the effect of the RESET instruction and of Bus.Reset.
+	// Reset is the effect of Bus.Reset and, unless the device implements
+	// ResetInstructionDevice, of the RESET instruction.
 	Reset()
 }
 
@@ -174,7 +175,8 @@ func (b *Bus) SetWaitStates(states uint32) {
 	b.refreshTopology()
 }
 
-// Reset propagates a reset to all attached devices.
+// Reset resets every attached device, for a cold start: it calls Reset,
+// also on a ResetInstructionDevice.
 func (b *Bus) Reset() {
 	for _, dev := range b.devices {
 		dev.Reset()

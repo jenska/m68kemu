@@ -39,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
   DMA chip: it takes the bus from the CPU for a number of cycles, and the
   CPU starts no instruction or interrupt until they have passed. Holds
   queue, pass with the idle time of STOP, and are kept in save states
+- `ResetInstructionDevice`, for a device that the reset pulse of the RESET
+  instruction affects differently from `Bus.Reset`: RESET calls its
+  `ResetInstruction` in place of `Reset`
 - `CPU.RemoveBreakpoint`. Before, a breakpoint could only be replaced, so
   a halting execute breakpoint could not be stepped past and the CPU
   stayed on its slower debug path

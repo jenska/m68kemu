@@ -62,7 +62,7 @@ func resetInstruction(cpu *CPU) error {
 	}
 
 	cpu.addCycles(128)
-	cpu.bus.Reset()
+	cpu.bus.resetInstruction()
 	cpu.interrupts.reset()
 	return nil
 }
