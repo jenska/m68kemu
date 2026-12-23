@@ -94,6 +94,9 @@ func (b *Bus) memorySpanOf(dev Device) (memorySpan, bool) {
 	if _, ok := dev.(WaitStateDevice); ok {
 		return memorySpan{}, false
 	}
+	if _, ok := dev.(VPADevice); ok {
+		return memorySpan{}, false
+	}
 	if hasFunctionCodes(dev) {
 		return memorySpan{}, false // it wants to see every access
 	}

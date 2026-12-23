@@ -74,6 +74,8 @@ type Bus struct {
 	// cpu is the CPU the bus serves; NewCPU sets it.
 	cpu                 *CPU
 	hasWaitStateDevices bool
+	// hasVPADevices is set while a device on the bus implements VPADevice.
+	hasVPADevices bool
 	// hasFunctionCodeDevices is set while a device on the bus implements
 	// FunctionCodeDevice, so ReadFC and WriteFC look for it.
 	hasFunctionCodeDevices bool
@@ -251,7 +253,7 @@ func (b *Bus) cycle(kind busAccess, s Size, address, value uint32, fc FunctionCo
 }
 
 func (b *Bus) wait(size Size, address uint32, dev Device) {
-	if b.waitHook == nil || (b.waitStates == 0 && !b.hasWaitStateDevices) {
+	if b.waitHook == nil || (b.waitStates == 0 && !b.hasWaitStateDevices && !b.hasVPADevices) {
 		return
 	}
 
@@ -261,6 +263,9 @@ func (b *Bus) wait(size Size, address uint32, dev Device) {
 			states += wsDev.WaitStates(size, address)
 		}
 	}
+	if b.hasVPADevices {
+		states += b.vpaWait(size, address, dev)
+	}
 
 	if states > 0 {
 		b.waitHook(states)
@@ -269,6 +274,7 @@ func (b *Bus) wait(size Size, address uint32, dev Device) {
 
 func (b *Bus) refreshTopology() {
 	b.hasWaitStateDevices = false
+	b.hasVPADevices = false
 	b.hasFunctionCodeDevices = false
 	b.hasPageMap = false
 	b.low = pageTable{}
@@ -284,6 +290,9 @@ func (b *Bus) refreshTopology() {
 		}
 		if _, ok := dev.(WaitStateDevice); ok {
 			b.hasWaitStateDevices = true
+		}
+		if _, ok := unwrapDevice(dev).(VPADevice); ok {
+			b.hasVPADevices = true
 		}
 		if hasFunctionCodes(dev) {
 			b.hasFunctionCodeDevices = true

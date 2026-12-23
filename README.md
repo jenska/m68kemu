@@ -261,6 +261,16 @@ The CPU accesses `RAM` and `ROM` directly, so to guard part of a RAM (the
 ST's first 2 KB), put a `FunctionCodeDevice` for that range ahead of the RAM
 and let it forward the accesses it allows.
 
+A 6800-type peripheral, such as the ST's keyboard and MIDI ACIAs, implements
+`VPADevice`. On the MC68000 and MC68010 its accesses then run in step with
+the E clock, the CPU clock divided by ten: 6 extra cycles per access, and
+for the first in an instruction a wait of 0 to 9 cycles for the next E
+clock period, as measured on an Atari ST:
+
+```go
+func (a *acia) VPA(m68kemu.Size, uint32) bool { return true }
+```
+
 ### Cycle Scheduler
 
 Machine devices can follow CPU time by attaching a scheduler:

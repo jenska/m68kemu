@@ -455,6 +455,9 @@ type (
 		// up to (see WithCycleRounding); 0 or 1 disables it.
 		cycleRounding          uint32
 		instructionStartCycles uint64
+		// vpaInstruction marks the instruction whose VPA access waited
+		// for the E clock (see Bus.vpaWait).
+		vpaInstruction uint64
 		// fastFetch is true while no breakpoint or tracer watches the bus,
 		// so instruction words may come straight from the bus's direct
 		// memory (see bus_fastmem.go) without the bookkeeping of readContext.
@@ -1957,6 +1960,7 @@ func (cpu *CPU) Reset() error {
 	cpu.coprocessorBusy = [8]uint64{}
 	cpu.fault = faultInfo{}
 	cpu.inException = false
+	cpu.vpaInstruction = 0
 	cpu.lastException = ExceptionInfo{}
 	cpu.lastExceptionValid = false
 	cpu.lastInterrupt = InterruptInfo{}

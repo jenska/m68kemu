@@ -134,11 +134,11 @@ Atari ST. None of them is scheduled yet.
 
 ### 7. Atari ST bus timing
 
-* **E clock and VPA:** 6800-type peripherals, on the ST the keyboard and
-  MIDI ACIAs, are accessed in step with the E clock (the CPU clock divided
-  by ten), so an access costs a number of extra cycles that depends on the
-  phase of E. Today a device can only have fixed wait states; a device
-  option for E clock synchronisation would model it.
+* **E clock and VPA** (done): 6800-type peripherals, on the ST the keyboard
+  and MIDI ACIAs, implement `VPADevice`, and their accesses run in step with
+  the E clock (the CPU clock divided by ten): 6 extra cycles, and a wait of
+  0 to 9 cycles for the next E clock period on the first access of an
+  instruction.
 * **Interrupt acknowledge timing:** the ST takes the HBL and VBL interrupts
   as autovectors with VPA, so the acknowledge is in step with the E clock
   and its time varies by a few cycles. Demos and raster effects depend on

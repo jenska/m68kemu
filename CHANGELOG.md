@@ -31,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
 - `ErrStateCorrupt`, which the error of `LoadState` wraps for a save state
   that ends early, carries extra bytes, holds an impossible value or has an
   unknown format version. Before, callers could not test for it
+- `VPADevice` for 6800-type peripherals such as the Atari ST's ACIAs: on
+  the MC68000 and MC68010 their accesses run in step with the E clock.
+  Each costs 6 extra cycles, and the first of an instruction also waits 0
+  to 9 cycles for the next E clock period, as measured on an Atari ST
 - `CPU.RemoveBreakpoint`. Before, a breakpoint could only be replaced, so
   a halting execute breakpoint could not be stepped past and the CPU
   stayed on its slower debug path

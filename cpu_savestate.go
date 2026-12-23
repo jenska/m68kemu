@@ -313,6 +313,7 @@ func (cpu *CPU) loadState(data []byte) error {
 
 	cpu.fault = faultInfo{}
 	cpu.inException = false
+	cpu.vpaInstruction = 0
 	cpu.lastException = ExceptionInfo{}
 	cpu.lastExceptionValid = false
 	cpu.lastInterrupt = InterruptInfo{}
