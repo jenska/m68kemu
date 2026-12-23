@@ -54,6 +54,25 @@ func (b *Bus) vpaWait(size Size, address uint32, dev Device) uint32 {
 	return states
 }
 
+// iackStart is when the MC68000 starts the interrupt acknowledge cycle,
+// in cycles after the instruction that it interrupts.
+const iackStart = 10
+
+// autovectorIACKCycles returns what an interrupt acknowledge costs beyond
+// the 44 cycles of the interrupt exception. An MC68000 or MC68010 device
+// asks for an autovector by asserting VPA during the acknowledge, so that
+// cycle runs in step with the E clock, as a VPADevice access does: 6 cycles
+// more, and a wait for the next E clock period from the cycle the
+// acknowledge starts at. Hatari measured the acknowledge of the Atari ST's
+// autovectored HBL and VBL interrupts at 10 cycles on a real STF, a normal
+// bus cycle of 4 plus these 6. Other models autovector without the E clock.
+func (cpu *CPU) autovectorIACKCycles(autoVector bool) uint32 {
+	if !autoVector || cpu.model > M68010 {
+		return 0
+	}
+	return vpaCycles + eClockWait(cpu.cycles+iackStart)
+}
+
 // eClockWait returns the cycles from cycles to the next E clock period.
 func eClockWait(cycles uint64) uint32 {
 	return uint32((eClockPeriod - cycles%eClockPeriod) % eClockPeriod)

@@ -317,7 +317,10 @@ func TestInterruptAddsExceptionCycles(t *testing.T) {
 	if err := cpu.Step(); err != nil {
 		t.Fatalf("Step failed: %v", err)
 	}
-	expected := uint64(4 + exceptionCyclesInterrupt)
+	// NOP, the interrupt exception, and the autovector acknowledge with VPA:
+	// it starts at cycle 4+10, waits 6 cycles for the E clock and costs 6
+	// more than a normal bus cycle.
+	expected := uint64(4 + exceptionCyclesInterrupt + 6 + 6)
 	if cpu.Cycles() != expected {
 		t.Fatalf("unexpected cycles with interrupt: got %d want %d", cpu.Cycles(), expected)
 	}

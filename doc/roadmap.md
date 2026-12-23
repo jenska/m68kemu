@@ -139,10 +139,12 @@ Atari ST. None of them is scheduled yet.
   the E clock (the CPU clock divided by ten): 6 extra cycles, and a wait of
   0 to 9 cycles for the next E clock period on the first access of an
   instruction.
-* **Interrupt acknowledge timing:** the ST takes the HBL and VBL interrupts
-  as autovectors with VPA, so the acknowledge is in step with the E clock
-  and its time varies by a few cycles. Demos and raster effects depend on
-  that jitter.
+* **Interrupt acknowledge timing** (done): the ST takes the HBL and VBL
+  interrupts as autovectors with VPA, so the acknowledge is in step with
+  the E clock and its time varies by a few cycles. On the MC68000 and
+  MC68010 an autovectored interrupt costs 6 cycles more and waits for the
+  next E clock period from the start of the acknowledge. The ST's own bus
+  penalties around it (Hatari counts 56 cycles in all) are the machine's.
 * **Bus arbitration (BR/BG):** the blitter of the Mega ST and STE and the DMA
   chip take the bus from the CPU. A device needs a way to hold the CPU off
   the bus for a number of cycles.

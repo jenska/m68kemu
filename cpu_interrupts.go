@@ -11,6 +11,9 @@ const autoVectorBase = XSpuriousInterrupt // autovector n is vector 24+n
 // AutoVector is the vector value that asks the CPU to auto-vector an interrupt
 // request (using vector 24+level) instead of taking a device-supplied vector.
 // It is the zero value, so a request with no explicit vector auto-vectors.
+// On the MC68000 and MC68010 the device asserts VPA for it, so the interrupt
+// acknowledge runs in step with the E clock: 6 cycles more than a vectored
+// interrupt's, and a wait of 0 to 9 cycles for the next E clock period.
 const AutoVector uint8 = 0
 
 // SpuriousInterrupt is the vector value of an interrupt request that no device

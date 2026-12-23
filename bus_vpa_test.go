@@ -95,3 +95,64 @@ func TestVPAMeasuredSTTimes(t *testing.T) {
 		}
 	}
 }
+
+// levelSource asserts one interrupt level until it is acknowledged.
+type levelSource struct{ level, vector uint8 }
+
+func (s *levelSource) PendingIRQ() (uint8, uint8) { return s.level, s.vector }
+func (s *levelSource) AckIRQ(uint8)               { s.level = 0 }
+
+func TestAutovectorAcknowledgeWaitsForEClock(t *testing.T) {
+	tests := []struct {
+		name      string
+		model     Model
+		vector    uint8 // AutoVector, SpuriousInterrupt or a device vector
+		irqSource bool
+		// extra is what the acknowledge adds when the interrupted
+		// instruction ends at end.
+		extra func(end uint64) uint32
+	}{
+		{"autovector on the MC68000", M68000, AutoVector, false,
+			func(end uint64) uint32 { return 6 + eClockWait(end+10) }},
+		{"autovector from an IRQSource", M68000, AutoVector, true,
+			func(end uint64) uint32 { return 6 + eClockWait(end+10) }},
+		{"autovector on the MC68010", M68010, AutoVector, false,
+			func(end uint64) uint32 { return 6 + eClockWait(end+10) }},
+		{"device vector", M68000, 64, false,
+			func(uint64) uint32 { return 0 }},
+		{"spurious interrupt", M68000, SpuriousInterrupt, false,
+			func(uint64) uint32 { return 0 }},
+		{"MC68020 autovectors without E", M68020, AutoVector, false,
+			func(uint64) uint32 { return 0 }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cpu, ram := newEnvironmentFor(t, tt.model)
+			for v := uint32(24); v < 256; v++ {
+				ram.Write(Long, v<<2, 0x3000) // every vector to the handler
+			}
+			ram.Write(Word, 0x2000, 0x4e71) // NOP
+			nop := uint64(cpu.ops.cycles[0x4e71])
+			// Every phase of the E clock, and the next period again.
+			for start := uint64(200); start < 220; start++ {
+				cpu.regs.PC, cpu.regs.SR, cpu.regs.A[7] = 0x2000, 0x2000, 0x1000
+				cpu.cycles = start
+				if tt.irqSource {
+					cpu.SetIRQSource(&levelSource{level: 4, vector: tt.vector})
+				} else if err := cpu.RequestInterrupt(4, tt.vector); err != nil {
+					t.Fatal(err)
+				}
+				if err := cpu.Step(); err != nil {
+					t.Fatalf("Step() = %v", err)
+				}
+				if cpu.regs.PC != 0x3000 {
+					t.Fatalf("start %d: PC = %08x, want the handler at 00003000", start, cpu.regs.PC)
+				}
+				want := nop + uint64(exceptionCyclesInterrupt+tt.extra(start+nop))
+				if got := cpu.cycles - start; got != want {
+					t.Errorf("start %d: NOP and interrupt took %d cycles, want %d", start, got, want)
+				}
+			}
+		})
+	}
+}

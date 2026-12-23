@@ -1408,7 +1408,7 @@ func (cpu *CPU) takeInterrupt(level uint8, vector uint32, autoVector bool) error
 	originalPC := cpu.regs.PC
 	originalSR := cpu.regs.SR
 	newSR := (cpu.regs.SR & ^uint16(srInterruptMask)) | srSupervisor | (uint16(level) << 8)
-	cpu.addCycles(exceptionCyclesInterrupt)
+	cpu.addCycles(exceptionCyclesInterrupt + cpu.autovectorIACKCycles(autoVector))
 	if err := cpu.raiseException(vector, newSR); err != nil {
 		return err
 	}

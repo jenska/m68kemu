@@ -59,6 +59,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
   without it, return an error wrapping `errors.ErrUnsupported`
 - A save state of an unknown format version is reported with
   `ErrStateCorrupt`
+- On the MC68000 and MC68010 an autovectored interrupt is acknowledged in
+  step with the E clock, as the device asserts VPA for it: it takes 6 cycles
+  more than before, and a wait of 0 to 9 cycles for the next E clock period
+  from the start of the acknowledge, 10 cycles after the interrupted
+  instruction. Vectored and spurious interrupts keep their 44 cycles
 
 ### Fixed
 

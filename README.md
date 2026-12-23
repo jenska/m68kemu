@@ -271,6 +271,10 @@ clock period, as measured on an Atari ST:
 func (a *acia) VPA(m68kemu.Size, uint32) bool { return true }
 ```
 
+An autovectored interrupt is acknowledged with VPA in the same way, as the
+ST's HBL and VBL are: on the MC68000 and MC68010 it takes 6 cycles more
+than a vectored one, plus a wait of 0 to 9 cycles for the E clock.
+
 ### Cycle Scheduler
 
 Machine devices can follow CPU time by attaching a scheduler:
