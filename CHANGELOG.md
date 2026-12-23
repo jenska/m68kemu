@@ -67,6 +67,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
   comparable, such as a struct value with a func, slice or map field.
   Before, they panicked with "hash of unhashable type" whenever a memory
   device such as a `RAM` was on the same bus
+- `ReadExceptionStackFrame` and `CPU.CurrentExceptionFrame` report the
+  `StackPointer` of a frame above 16 MB on the MC68020 and later. Before,
+  they cut it to 24 bits although they read the frame at the right address
 
 ## [1.10.1] - 2026-12-03
 

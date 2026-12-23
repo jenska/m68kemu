@@ -259,3 +259,45 @@ func TestBriefExtensionScaleIgnoredOn68000(t *testing.T) {
 		t.Fatalf("68000 LEA = %x, want %x: the 68000 does not scale the index", cpu.regs.A[1], 0x3000+8+2)
 	}
 }
+
+// TestExceptionFrameAbove16MB reads back a frame stacked above the 24-bit
+// address range, which only the 32-bit bus of the MC68020 and later reaches.
+func TestExceptionFrameAbove16MB(t *testing.T) {
+	const (
+		stackTop = 0x01000100
+		handler  = 0x5000
+	)
+	cpu, ram := newEnvironmentFor(t, M68020, NewRAM(0x01000000, 0x10000))
+	ram.Write(Long, XTrap<<2, handler)
+	cpu.regs.A[7] = stackTop
+	load020(t, cpu, ram, "TRAP #0")
+	start := cpu.regs.PC
+
+	if err := cpu.Step(); err != nil {
+		t.Fatalf("Step() = %v, want nil", err)
+	}
+	sp := cpu.regs.A[7]
+	if sp != stackTop-8 {
+		t.Fatalf("A7 after TRAP = %08x, want %08x (format $0 frame)", sp, uint32(stackTop-8))
+	}
+
+	read, err := ReadExceptionStackFrame(cpu.bus, sp, ExceptionStackFrameFormat0)
+	if err != nil {
+		t.Fatalf("ReadExceptionStackFrame(%08x) error = %v", sp, err)
+	}
+	current, ok, err := cpu.CurrentExceptionFrame()
+	if err != nil || !ok {
+		t.Fatalf("CurrentExceptionFrame() = _, %v, %v, want a frame", ok, err)
+	}
+	for name, frame := range map[string]ExceptionStackFrame{"ReadExceptionStackFrame": read, "CurrentExceptionFrame": current} {
+		if frame.StackPointer != sp {
+			t.Errorf("%s StackPointer = %08x, want %08x", name, frame.StackPointer, sp)
+		}
+		if frame.PC != start+2 || frame.VectorOffset != XTrap<<2 {
+			t.Errorf("%s PC = %08x, vector offset = %#x, want %08x, %#x", name, frame.PC, frame.VectorOffset, start+2, XTrap<<2)
+		}
+	}
+	if got := cpu.DebugState().LastException.Frame.StackPointer; got != sp {
+		t.Errorf("LastException.Frame.StackPointer = %08x, want %08x", got, sp)
+	}
+}

@@ -2633,10 +2633,17 @@ func cloneHistoryEntry(entry HistoryEntry) HistoryEntry {
 
 // ReadExceptionStackFrame decodes an exception frame of the given format
 // directly from memory without requiring the caller to know the byte layout.
+// On a *Bus, sp and the frame's addresses are taken in the bus's address
+// width (see Bus.AddressMask); other buses get them unmasked.
 func ReadExceptionStackFrame(bus AddressBus, sp uint32, format ExceptionStackFrameFormat) (ExceptionStackFrame, error) {
+	mask := ^uint32(0)
+	if b, ok := bus.(*Bus); ok {
+		mask = b.AddressMask()
+	}
+	sp &= mask
 	frame := ExceptionStackFrame{
 		Format:       format,
-		StackPointer: sp & 0xffffff,
+		StackPointer: sp,
 	}
 	var err error
 	read := func(s Size, offset uint32) uint32 {
@@ -2644,7 +2651,7 @@ func ReadExceptionStackFrame(bus AddressBus, sp uint32, format ExceptionStackFra
 			return 0
 		}
 		var v uint32
-		v, err = bus.Read(s, sp+offset)
+		v, err = bus.Read(s, (sp+offset)&mask)
 		return v
 	}
 
