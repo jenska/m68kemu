@@ -64,7 +64,8 @@ frame builder chosen per model.
 
 ### 3. MC68020 / MC68030 (done; see [mc68020.md](mc68020.md))
 
-* 32-bit address bus (an address mask per model; 24-bit for the 68EC020)
+* 32-bit address bus (an address mask per model; the 24-bit MC68EC020 is
+  still open, see [More models](#10-more-models))
 * the new addressing modes: scaled index, memory indirect, full extension word
 * bitfield instructions (`BFxxx`), `CAS`, `CAS2`, `CHK2`, `CMP2`
 * 32-bit `MULx.L` and `DIVx.L`, `EXTB.L`, `PACK`, `UNPK`, `TRAPcc`, `BKPT`
@@ -121,7 +122,10 @@ MC68881/MC68882 times, with the FPU running concurrently with the CPU.
 * the reduced FPU as an option (done): unimplemented FPU instructions and
   unsupported data types raise exceptions for the operating system's
   floating-point library (the M68040FPSP) to handle
-* stack frame format $3 (done) and $4
+* stack frame formats $3 and $4 (done)
+* the MC68LC040 (done): `WithoutFPU` leaves out the FPU, and the
+  floating-point instructions take the line-F exception with the format $4
+  frame that FPU emulation software reads
 
 ## Next Steps
 
@@ -173,9 +177,10 @@ Atari ST. None of them is scheduled yet.
 
 ### 10. More models
 
-* **MC68EC020, MC68EC030 and MC68LC040:** the variants with a 24-bit
-  address bus (the MC68EC020) or without an MMU or an FPU. The address mask
-  is already chosen per model.
+* **MC68EC020, MC68EC030 and MC68EC040:** the variants with a 24-bit
+  address bus (the MC68EC020), without an MMU (the MC68EC030), or without
+  an MMU and an FPU (the MC68EC040). The address mask is already chosen
+  per model. The MC68LC040, without an FPU, is done (phase 6).
 * **MC68060, CPU32 (MC68332) or ColdFire:** each would be a phase of its
   own.
 
