@@ -5,6 +5,9 @@ import "math"
 // noEvent is the CPU's nextEvent while no scheduler event is pending.
 const noEvent = math.MaxUint64
 
+// NewCycleScheduler returns a scheduler at time 0, with no events and a 1:1
+// clock ratio. Attach it to a CPU with CPU.SetScheduler, or drive it with
+// Advance.
 func NewCycleScheduler() *CycleScheduler {
 	return &CycleScheduler{}
 }

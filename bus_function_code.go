@@ -9,6 +9,7 @@ import "fmt"
 // ST's GLUE does for its I/O area and the first 2 KB of RAM.
 type FunctionCode uint8
 
+// The function codes the CPU drives. 0, 3 and 4 are reserved.
 const (
 	FCUserData          FunctionCode = 1
 	FCUserProgram       FunctionCode = 2

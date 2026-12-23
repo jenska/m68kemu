@@ -32,11 +32,13 @@ func (c *Coprocessor) decode(cmd uint16) (operation, error) {
 	return c.op, c.err
 }
 
+// Decode implements m68kemu.Coprocessor.
 func (c *Coprocessor) Decode(cmd uint16) (int, error) {
 	op, err := c.decode(cmd)
 	return op.Register, err
 }
 
+// Operands implements m68kemu.Coprocessor.
 func (c *Coprocessor) Operands(cmd uint16, dynamic uint32) (int, int) {
 	op, _ := c.decode(cmd)
 	op.setDynamic(dynamic)
@@ -50,6 +52,8 @@ func (c *Coprocessor) Cycles(cmd uint16, dynamic uint32) uint32 {
 	return uint32(c.FPU.cycles(op, dynamic))
 }
 
+// Execute implements m68kemu.Coprocessor. The registers of a predecrement
+// FMOVEM come out in memory order, FP0 lowest.
 func (c *Coprocessor) Execute(cmd uint16, dynamic uint32, in []byte) ([]byte, error) {
 	op, err := c.decode(cmd)
 	if err != nil {

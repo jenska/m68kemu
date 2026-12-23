@@ -14,15 +14,24 @@ import "fmt"
 // AddressError, holding the address; the CPU then takes that exception. The
 // error may be wrapped: the CPU finds the fault with errors.As. Any other
 // error is returned from Step and the other run methods unchanged.
+//
+// The bus splits a long access into two word cycles, so a device on a Bus
+// is called with Byte and Word only, and the bus returns an AddressError for
+// a word at an odd address without calling it. Addresses are masked to the
+// bus's address width (see Bus.AddressMask).
 type Device interface {
-	Read(Size, uint32) (uint32, error)
-	Write(Size, uint32, uint32) error
+	// Read returns the value of size s at address, in the low bits.
+	Read(s Size, address uint32) (uint32, error)
+	// Write stores the low s bytes of value at address; it must ignore
+	// the bits above them.
+	Write(s Size, address uint32, value uint32) error
+	// Reset is the effect of the RESET instruction and of Bus.Reset.
 	Reset()
 }
 
 // AddressRangeDevice exposes a fixed, inclusive address range [start, end].
 type AddressRangeDevice interface {
-	AddressRange() (start uint32, end uint32)
+	AddressRange() (start, end uint32)
 }
 
 // ContainsDevice decides, per address, whether the device answers for it.
@@ -40,12 +49,14 @@ type addressMasker interface {
 // imposes per transaction. Implementations may vary their contribution based
 // on access size and address.
 type WaitStateDevice interface {
-	WaitStates(Size, uint32) uint32
+	WaitStates(s Size, address uint32) uint32
 }
 
-// PeekDevice exposes a side-effect-free read path for debugging and disassembly.
+// PeekDevice exposes a side-effect-free read path for debugging and
+// disassembly: Peek returns what Read would, without changing the device's
+// state. Bus.Peek fails for a device without it.
 type PeekDevice interface {
-	Peek(Size, uint32) (uint32, error)
+	Peek(s Size, address uint32) (uint32, error)
 }
 
 // Bus multiplexes memory access between attached devices and performs common

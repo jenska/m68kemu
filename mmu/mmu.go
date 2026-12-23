@@ -84,7 +84,10 @@ type Translation struct {
 // Memory is the physical memory an MMU reads and updates its translation
 // tables in, a long word at a time.
 type Memory interface {
+	// ReadLong returns the long word at the physical address.
 	ReadLong(address uint32) (uint32, error)
+	// WriteLong stores value at the physical address, as when the MMU
+	// sets the used and modified bits of a descriptor.
 	WriteLong(address uint32, value uint32) error
 }
 

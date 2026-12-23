@@ -17,9 +17,10 @@ import "github.com/jenska/float"
 // FSAVE idle frame.
 type Model int
 
+// The FPU models.
 const (
-	MC68881 Model = iota
-	MC68882
+	MC68881 Model = iota // MC68881: the default
+	MC68882              // MC68882: a larger FSAVE idle frame
 	// MC68040 is the MC68040's on-chip FPU. It executes the whole MC68881
 	// instruction set (the real one leaves some to software, see
 	// m68kemu's doc/mc68040.md) and has the MC68040's FSAVE frames.

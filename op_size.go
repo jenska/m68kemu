@@ -1,7 +1,9 @@
 package m68kemu
 
+// Size is the size of an access or operand in bytes.
 type Size uint32
 
+// The operand sizes of the 68000 family.
 const (
 	Byte Size = 1
 	Word Size = 2

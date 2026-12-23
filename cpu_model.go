@@ -9,12 +9,13 @@ import (
 // NewCPU with WithModel.
 type Model int
 
+// The models NewCPU emulates. M68000 is the zero value and the default.
 const (
-	M68000 Model = iota
-	M68010
-	M68020
-	M68030
-	M68040
+	M68000 Model = iota // MC68000: 24-bit bus
+	M68010              // MC68010: VBR, MOVES, loop mode, format $8 bus fault frames
+	M68020              // MC68020: 32-bit bus, coprocessor interface, CAS, bit fields
+	M68030              // MC68030: MC68020 with an on-chip MMU
+	M68040              // MC68040: on-chip MMU and FPU, MOVE16
 	modelCount
 )
 

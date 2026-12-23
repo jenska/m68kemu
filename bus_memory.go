@@ -13,10 +13,12 @@ type RAM struct {
 	mem    []byte
 }
 
+// Contains reports whether address lies in the RAM.
 func (ram *RAM) Contains(address uint32) bool {
 	return address >= ram.offset && address < ram.offset+uint32(len(ram.mem))
 }
 
+// AddressRange returns the first and last address of the RAM.
 func (ram *RAM) AddressRange() (uint32, uint32) {
 	if len(ram.mem) == 0 {
 		return ram.offset, ram.offset
@@ -29,6 +31,8 @@ func (ram *RAM) rangeCheck(address uint32, s Size) bool {
 	return address >= ram.offset && end < ram.offset+uint32(len(ram.mem))
 }
 
+// Read returns the big-endian value of size s at address. An access that
+// does not lie wholly in the RAM is a BusError.
 func (ram *RAM) Read(s Size, address uint32) (uint32, error) {
 	if !ram.rangeCheck(address, s) {
 		return 0, BusError(address)
@@ -46,10 +50,13 @@ func (ram *RAM) Read(s Size, address uint32) (uint32, error) {
 	return 0, fmt.Errorf("unknown size %d", s)
 }
 
+// Peek is Read: reading RAM has no side effects.
 func (ram *RAM) Peek(s Size, address uint32) (uint32, error) {
 	return ram.Read(s, address)
 }
 
+// Write stores value big-endian, with size s, at address. An access that
+// does not lie wholly in the RAM is a BusError.
 func (ram *RAM) Write(s Size, address uint32, value uint32) error {
 	if !ram.rangeCheck(address, s) {
 		return BusError(address)
@@ -71,6 +78,7 @@ func (ram *RAM) Write(s Size, address uint32, value uint32) error {
 	return nil
 }
 
+// Reset keeps the contents.
 func (ram *RAM) Reset() {
 	// CPU RESET does not erase system RAM on a 68000-based machine such as the Atari ST.
 }
@@ -113,12 +121,16 @@ func NewROM(offset uint32, data []byte) *ROM {
 	return &ROM{offset: offset, mem: append([]byte(nil), data...)}
 }
 
+// AddressRange returns the first and last address of the ROM.
 func (rom *ROM) AddressRange() (uint32, uint32) { return (*RAM)(rom).AddressRange() }
 
+// Read returns the big-endian value of size s at address. An access that
+// does not lie wholly in the ROM is a BusError.
 func (rom *ROM) Read(s Size, address uint32) (uint32, error) {
 	return (*RAM)(rom).Read(s, address)
 }
 
+// Peek is Read: reading ROM has no side effects.
 func (rom *ROM) Peek(s Size, address uint32) (uint32, error) {
 	return (*RAM)(rom).Read(s, address)
 }
@@ -128,6 +140,7 @@ func (rom *ROM) Write(s Size, address uint32, value uint32) error {
 	return BusError(address)
 }
 
+// Reset does nothing.
 func (rom *ROM) Reset() {}
 
 // Memory implements MemoryDevice.

@@ -10,6 +10,9 @@ import (
 	"github.com/jenska/m68kemu/mmu"
 )
 
+// Exception vector numbers. The CPU reads the address of the handler for
+// vector n from VBR + 4*n (VBR is 0 on the MC68000). XTrap is TRAP #0; TRAP
+// #n uses XTrap+n.
 const (
 	XBusError            = 2
 	XAddressError        = 3
@@ -79,9 +82,18 @@ const (
 type (
 	instruction func(*CPU) error
 
+	// AddressError is the error of a word or long access at an odd
+	// address, holding that address. The bus returns it, and the CPU takes
+	// the address error exception (XAddressError) for it.
 	AddressError uint32
-	BusError     uint32
 
+	// BusError is the error of a bus cycle that ends in a bus error, holding
+	// the address: no device answers for it, or a device refuses the
+	// access. The CPU takes the bus error exception (XBusError) for it. A
+	// Device returns it, possibly wrapped, to end a cycle with a bus error.
+	BusError uint32
+
+	// BreakpointType is the kind of access that triggered a breakpoint.
 	BreakpointType int
 
 	// cycleCalculator builds a static cycle count for a given opcode. Results are
@@ -89,10 +101,17 @@ type (
 	// up at execution time for fixed-cost instructions.
 	cycleCalculator func(opcode uint16) uint32
 
-	// AddressBus for accessing address areas
+	// AddressBus is the memory the debugging helpers read:
+	// ReadExceptionStackFrame, the disassembly functions and VerboseLogger.
+	// *Bus implements it. Disassembly also needs a side-effect-free
+	// Peek(Size, uint32) (uint32, error) method, as Bus has, and fails
+	// without one.
 	AddressBus interface {
+		// Read returns the value of size s at address.
 		Read(s Size, address uint32) (uint32, error)
+		// Write stores value, of size s, at address.
 		Write(s Size, address uint32, value uint32) error
+		// Reset resets what is attached to the bus.
 		Reset()
 	}
 
@@ -109,6 +128,8 @@ type (
 		Cycles          uint64
 	}
 
+	// TraceCallback is called after every instruction; install it as
+	// Hooks.Trace.
 	TraceCallback func(TraceInfo)
 
 	// PreTraceInfo reports an instruction just before execution.
@@ -122,6 +143,8 @@ type (
 		Cycles    uint64
 	}
 
+	// PreTraceCallback is called before every instruction; install it as
+	// Hooks.PreTrace.
 	PreTraceCallback func(PreTraceInfo)
 
 	// ExceptionStackFrameFormat identifies the frame layout captured for an exception.
@@ -178,6 +201,8 @@ type (
 		Group0        bool
 	}
 
+	// ExceptionCallback is called for every exception the CPU takes;
+	// install it as Hooks.Exception.
 	ExceptionCallback func(ExceptionInfo)
 
 	// InterruptInfo describes an interrupt that was accepted by the CPU.
@@ -192,6 +217,8 @@ type (
 		NewSR      uint16
 	}
 
+	// InterruptCallback is called for every interrupt the CPU accepts;
+	// install it as Hooks.Interrupt.
 	InterruptCallback func(InterruptInfo)
 
 	// BusAccessInfo describes one memory transaction observed by the CPU core.
@@ -208,8 +235,14 @@ type (
 		FunctionCode uint16
 	}
 
+	// BusAccessCallback is called for every memory access the CPU makes;
+	// install it as Hooks.Bus.
 	BusAccessCallback func(BusAccessInfo)
 
+	// DebugFaultInfo describes the last access that ended in a bus or
+	// address error. Valid is false while there has been none since Reset.
+	// PC and Opcode are the program counter and instruction register at
+	// the time of the fault.
 	DebugFaultInfo struct {
 		Address          uint32
 		PC               uint32
@@ -220,6 +253,11 @@ type (
 		Valid            bool
 	}
 
+	// DebugState is a snapshot of the CPU for a debugger, returned by
+	// CPU.DebugState. LastException and LastInterrupt are the most recent
+	// since Reset, valid when HasException and HasInterrupt are set.
+	// InException is set while the CPU processes an exception, which a hook
+	// or device called during that time can see.
 	DebugState struct {
 		Registers     Registers
 		InException   bool
@@ -232,6 +270,8 @@ type (
 		Halted        bool
 	}
 
+	// AddressRange is the inclusive address range [Start, End], compared in
+	// the CPU's address width.
 	AddressRange struct {
 		Start uint32
 		End   uint32
@@ -249,6 +289,7 @@ type (
 		StopPredicate     func(RunPredicateInfo) bool
 	}
 
+	// RunStopReason tells why RunUntil stopped.
 	RunStopReason int
 
 	// RunResult reports why RunUntil stopped and what the CPU observed while stopping.
@@ -278,6 +319,7 @@ type (
 		HasInterrupt  bool
 	}
 
+	// HistoryKind tells which field of a HistoryEntry holds the event.
 	HistoryKind int
 
 	// HistoryEntry stores one recent debug event in the optional rolling history buffer.
@@ -289,21 +331,37 @@ type (
 		BusAccess BusAccessInfo
 	}
 
+	// Breakpoint watches one address; add it with CPU.AddBreakpoint.
 	Breakpoint struct {
-		Address   uint32
+		Address uint32
+		// OnExecute triggers before the instruction at Address runs.
 		OnExecute bool
-		OnRead    bool
-		OnWrite   bool
-		Halt      bool
-		Callback  func(BreakpointEvent) error
+		// OnRead and OnWrite trigger before a CPU read or write that
+		// starts at Address. A larger access that only covers Address
+		// does not trigger them.
+		OnRead  bool
+		OnWrite bool
+		// Halt makes the triggering Step return a BreakpointHit without
+		// completing the instruction. An execute breakpoint with Halt
+		// triggers again on the next Step: to go on, replace it.
+		Halt bool
+		// Callback, if set, is called first when the breakpoint
+		// triggers. An error it returns ends the Step as Halt does, with
+		// that error instead of a BreakpointHit.
+		Callback func(BreakpointEvent) error
 	}
 
+	// BreakpointEvent is what a Breakpoint's Callback receives: the kind
+	// of access, its address and the registers at that moment.
 	BreakpointEvent struct {
 		Type      BreakpointType
 		Address   uint32
 		Registers Registers
 	}
 
+	// BreakpointHit is the error that Step, and with it the run methods,
+	// returns when a Breakpoint with Halt triggers. Find it with
+	// errors.AsType[BreakpointHit].
 	BreakpointHit struct {
 		Address uint32
 		Type    BreakpointType
@@ -509,23 +567,26 @@ type (
 	}
 )
 
+// The kinds of access a Breakpoint watches.
 const (
 	BreakpointExecute BreakpointType = iota
 	BreakpointRead
 	BreakpointWrite
 )
 
+// The reasons RunUntil stops, each named after the RunUntilOptions condition
+// that held.
 const (
-	RunStopNone RunStopReason = iota
-	RunStopInstructionLimit
-	RunStopPC
-	RunStopPCInRange
-	RunStopPCOutsideRange
-	RunStopBusAccess
-	RunStopPredicate
-	RunStopException
-	RunStopIllegalOpcode
-	RunStopHalted // the CPU is halted (see ErrHalted)
+	RunStopNone             RunStopReason = iota
+	RunStopInstructionLimit               // MaxInstructions
+	RunStopPC                             // StopAtPC
+	RunStopPCInRange                      // StopOnPCRange
+	RunStopPCOutsideRange                 // StopWhenPCOutside
+	RunStopBusAccess                      // StopOnBusAccess
+	RunStopPredicate                      // StopPredicate
+	RunStopException                      // StopOnException
+	RunStopIllegalOpcode                  // StopOnIllegal
+	RunStopHalted                         // the CPU is halted (see ErrHalted)
 )
 
 const (
@@ -543,11 +604,12 @@ const (
 	ExceptionStackFrameFormat4                                  // MC68LC040: unimplemented floating-point instruction (effective address, faulted PC)
 )
 
+// The kinds of event in the history buffer.
 const (
-	HistoryInstruction HistoryKind = iota
-	HistoryException
-	HistoryInterrupt
-	HistoryBusAccess
+	HistoryInstruction HistoryKind = iota // Trace holds an executed instruction
+	HistoryException                      // Exception holds a taken exception
+	HistoryInterrupt                      // Interrupt holds an accepted interrupt
+	HistoryBusAccess                      // BusAccess holds a memory access
 )
 
 const (
@@ -765,6 +827,8 @@ func (cpu *CPU) SetPC(pc uint32) {
 	cpu.stopped = false
 }
 
+// DebugState returns a snapshot of the registers, the interrupt mask and
+// the last fault, exception and interrupt.
 func (cpu *CPU) DebugState() DebugState {
 	return DebugState{
 		Registers:     cpu.regs,
@@ -845,6 +909,7 @@ func (cpu *CPU) SetScheduler(s *CycleScheduler) {
 	}
 }
 
+// Scheduler returns the scheduler attached with SetScheduler, or nil.
 func (cpu *CPU) Scheduler() *CycleScheduler {
 	return cpu.scheduler
 }
@@ -864,6 +929,9 @@ func (cpu *CPU) RequestInterrupt(level, vector uint8) error {
 	return cpu.interrupts.request(level, vector)
 }
 
+// AddBreakpoint adds bp, replacing any breakpoint at the same address. To
+// disable a breakpoint, add one at its address with no On flag set. While
+// any breakpoint is set, the CPU runs on its slower debug path.
 func (cpu *CPU) AddBreakpoint(bp Breakpoint) {
 	if cpu.breakpoints == nil {
 		cpu.breakpoints = make(map[uint32]Breakpoint)
@@ -872,6 +940,11 @@ func (cpu *CPU) AddBreakpoint(bp Breakpoint) {
 	cpu.refreshRunModes()
 }
 
+// SetHistoryLimit makes the CPU record its last limit events (instructions,
+// exceptions, interrupts and memory accesses) for History, keeping the most
+// recent events already recorded. A limit of 0 or less turns recording off
+// and drops the history; that is the default. Recording runs the CPU on its
+// slower debug path.
 func (cpu *CPU) SetHistoryLimit(limit int) {
 	if limit <= 0 {
 		cpu.history = nil
@@ -895,6 +968,8 @@ func (cpu *CPU) SetHistoryLimit(limit int) {
 	cpu.refreshDebugModes()
 }
 
+// History returns a copy of the recorded events, oldest first, or nil
+// while there are none (see SetHistoryLimit).
 func (cpu *CPU) History() []HistoryEntry {
 	if cpu.historyCount == 0 {
 		return nil
@@ -1623,6 +1698,14 @@ func (cpu *CPU) RunCycles(budget uint64) error {
 	return nil
 }
 
+// RunUntil steps the CPU until one of the conditions in options holds, and
+// reports which in the result's Reason. It checks the conditions before the
+// first instruction, so it may return without running one, and after every
+// instruction. It also stops when the CPU halts (RunStopHalted). With no
+// condition set it runs until an error.
+//
+// An error from Step ends RunUntil, which returns it with the result so
+// far; so does a Breakpoint with Halt, as a BreakpointHit.
 func (cpu *CPU) RunUntil(options RunUntilOptions) (RunResult, error) {
 	var result RunResult
 	previousCollectStepBus := cpu.collectStepBus
@@ -1815,6 +1898,18 @@ func (cpu *CPU) fetchOpcode() (uint16, error) {
 	return opcode, nil
 }
 
+// Reset is the processor's reset: it sets SR to $2700 (supervisor mode,
+// interrupts masked) and every other register to 0, and reads SSP and PC
+// from addresses 0 and 4 in the supervisor program space. It also resets
+// the MMU and the FPU, drops queued interrupt requests and the recorded
+// history, sets the cycle count to 0, restarts an attached scheduler at time
+// 0 without its events, and ends a STOP or a halt. Breakpoints, hooks and
+// the history limit stay.
+//
+// Reset does not reset the devices on the bus, as the RESET instruction
+// does; call Bus.Reset for that. If reading a vector fails with a bus or
+// address error, the CPU halts and Reset returns an error wrapping
+// ErrHalted.
 func (cpu *CPU) Reset() error {
 	cpu.regs = Registers{SR: 0x2700}
 	cpu.refreshTracing()
