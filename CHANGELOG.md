@@ -15,6 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
   instruction, the effective address and the PC of the faulted
   instruction, so FPU emulation software can run. Before, they took the
   line-F exception with a format $0 frame
+- The reduced MC68040 FPU (`WithReducedFPU`) takes the E1 exceptions of
+  implemented instructions as the real chip does. An enabled signaling
+  NaN, operand error or division by zero leaves the destination register
+  unchanged, and FSAVE in the handler gives the 52-byte frame with E1 that
+  the FPSP reads. An FMOVE out takes a signaling NaN or operand error
+  after storing its operand, with a format $3 frame: when enabled, and
+  for a conversion to an integer always
+- `fpu.Trap.Out`: the operand an FMOVE stores before a post-instruction
+  exception
 - An access error of MOVE16 shows the MOVE16 transfer type (TT 01) and the
   line size in the SSW
 - `ExceptionStackFrameFormat4` and `ExceptionStackFrame.EffectiveAddress`,

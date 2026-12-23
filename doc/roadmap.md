@@ -158,7 +158,8 @@ Atari ST. None of them is scheduled yet.
   data caches and the MC68040's caches with the CACR modes are not modelled.
   They matter for timing and for self-modifying code that relies on stale
   cache contents.
-* **The MC68040's arithmetic FPU exceptions** of implemented instructions.
+* **The MC68040's E3 FPU exceptions** (overflow, underflow and inexact) of
+  implemented instructions, with the busy frame the FPSP reads.
 * **CALLM/RTM with type $01 module descriptors.**
 * **Overlapped FPU execution** of consecutive FPU instructions.
 

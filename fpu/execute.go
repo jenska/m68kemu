@@ -213,7 +213,11 @@ func (f *FPU) execute(op operation, dynamic uint32, in []byte) ([]byte, error) {
 	switch cmd >> 13 {
 	case classRegister:
 		f.FPIAR = f.instructionAddress
-		f.arithmetic(cmd&0x7f, dst, f.FP[src], 0)
+		x, d := f.FP[src], f.FP[dst]
+		f.arithmetic(cmd&0x7f, dst, x, 0)
+		if f.reduced {
+			f.reducedArithmeticException(cmd, x, d)
+		}
 	case classMemory:
 		f.FPIAR = f.instructionAddress
 		if src == 7 {
@@ -225,7 +229,11 @@ func (f *FPU) execute(op operation, dynamic uint32, in []byte) ([]byte, error) {
 			return nil, nil
 		}
 		x, exc := f.load(src, in)
+		d := f.FP[dst]
 		f.arithmetic(cmd&0x7f, dst, x, exc)
+		if f.reduced {
+			f.reducedArithmeticException(cmd, x, d)
+		}
 	case classStore:
 		f.FPIAR = f.instructionAddress
 		k := int(int8(cmd<<1)) >> 1 // static k-factor, -64..63
@@ -234,6 +242,11 @@ func (f *FPU) execute(op operation, dynamic uint32, in []byte) ([]byte, error) {
 		}
 		out, exc := f.store(src, f.FP[dst], k)
 		f.report(exc)
+		if f.reduced {
+			if err := f.reducedStoreException(cmd, src, f.FP[dst], exc, out); err != nil {
+				return nil, err
+			}
+		}
 		return out, nil
 	case classLoadControl:
 		for _, reg := range controlRegisters(src) {

@@ -16,12 +16,17 @@ import (
 // (MC68040 User's Manual 9.8).
 
 // Trap reports an exception the MC68040's reduced FPU takes instead of
-// executing an instruction: Vector, and Format, the format of the stack frame
-// the CPU pushes (0, 2 or 3). Formats 2 and 3 carry the instruction's
-// effective address.
+// executing an instruction, or right after it: Vector, and Format, the
+// format of the stack frame the CPU pushes (0, 2 or 3). Formats 2 and 3
+// carry the instruction's effective address.
 type Trap struct {
 	Vector int
 	Format int
+	// Out, if not nil, is the operand an FMOVE to memory or a data
+	// register stores before the CPU takes the exception, a
+	// post-instruction exception (format 3). It is valid until the FPU's
+	// next instruction.
+	Out []byte
 }
 
 func (t *Trap) Error() string {
@@ -285,4 +290,66 @@ func (f *FPU) restoreState040(frame frame040) {
 		f.FP[dst] = float.NewFromBytes96(frame.at(fsaveFPTEMP), binary.BigEndian)
 	}
 	f.arithmetic(opmode, dst, src, 0)
+}
+
+// e1Exceptions are the arithmetic exceptions the MC68040 detects in its
+// conversion unit (E1): a signaling NaN, an operand error and a division
+// by zero. The others (overflow, underflow and inexact, E3) keep the
+// MC68881's model.
+const e1Exceptions = SNAN | OPERR | DZ
+
+// reducedArithmeticException completes a register-to-register or
+// memory-to-register instruction that raised an enabled E1 exception, as
+// the real MC68040 does: the destination register keeps its value dst, and
+// the exception is pending for the next floating-point instruction, a
+// pre-instruction exception. The next FSAVE saves the 52-byte frame the
+// FPSP's handlers read: E1, CMDREG1B, the source in ETEMP and, for a dyadic
+// operation, the destination in FPTEMP, with their tags.
+func (f *FPU) reducedArithmeticException(cmd uint16, src, dst float.X80) {
+	if uint8(f.FPSR>>8)&uint8(f.FPCR>>8)&e1Exceptions == 0 {
+		return
+	}
+	opmode := cmd & 0x7f
+	if base, _, ok := rounded040(opmode); ok {
+		opmode = base
+	}
+	f.FP[(cmd>>7)&7] = dst
+	if cmd&0x7f == 0x04 { // FSQRT shows as $5 in CMDREG1B
+		cmd++
+	}
+	b := f.stateFrame(unimpFrameSize, cmd)
+	b.putExtended(fsaveETEMP, src)
+	b.at(fsaveSTAG)[0] = tag(src)
+	if dyadic040(opmode) {
+		b.putExtended(fsaveFPTEMP, dst)
+		b.at(fsaveDTAG)[0] = tag(dst)
+	}
+	b.at(fsaveEByte)[0] = fsaveE1
+}
+
+// reducedStoreException returns the Trap of an FMOVE of x to memory or a
+// data register in format that raised exc, or nil. A signaling NaN or an
+// operand error takes a post-instruction exception, format $3, after the
+// operand out is stored: when enabled, and for a conversion to an integer
+// always, so the FPSP can correct the integer the MC68040 stores. The next
+// FSAVE saves the 52-byte frame with E1 and T, CMDREG1B, and x in ETEMP and
+// FPTEMP.
+func (f *FPU) reducedStoreException(cmd uint16, format Format, x float.X80, exc uint8, out []byte) error {
+	exc &= SNAN | OPERR
+	integer := format == FormatLong || format == FormatWord || format == FormatByte
+	if exc == 0 || !integer && exc&uint8(f.FPCR>>8) == 0 {
+		return nil
+	}
+	b := f.stateFrame(unimpFrameSize, cmd)
+	b.putExtended(fsaveETEMP, x)
+	b.at(fsaveSTAG)[0] = tag(x)
+	b.putExtended(fsaveFPTEMP, x)
+	b.at(fsaveEByte)[0] = fsaveE1
+	b.at(fsaveTByte)[0] = fsaveT
+	f.pending = 0 // taken now, not before the next instruction
+	vector := VectorOPERR
+	if exc&SNAN != 0 {
+		vector = VectorSNAN
+	}
+	return &Trap{Vector: vector, Format: 3, Out: out}
 }
