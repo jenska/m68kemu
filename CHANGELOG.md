@@ -42,6 +42,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
   does, instead of always for the MC68882. This only matters for an
   MC68040 FPU behind a CIR, which now accepts the MC68040 opmodes
 
+### Fixed
+
+- A device may wrap the `BusError` or `AddressError` it returns, for
+  example with `fmt.Errorf("uart: %w", m68kemu.BusError(address))`. The
+  CPU now takes the bus or address error exception for it, and halts on
+  it as a double bus fault. Before, only an unwrapped fault was
+  recognized, and `Step` returned a wrapped one as a fatal error
+
 ## [1.10.1] - 2026-12-03
 
 ### Changed

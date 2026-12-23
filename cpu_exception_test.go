@@ -1,6 +1,10 @@
 package m68kemu
 
-import "testing"
+import (
+	"errors"
+	"fmt"
+	"testing"
+)
 
 const exceptionFrameSize = group12ExceptionFrameSize
 
@@ -477,5 +481,82 @@ func TestAddressErrorUsesGroup0StackFrame(t *testing.T) {
 
 	if cpu.regs.PC != handler {
 		t.Fatalf("PC did not jump to address error handler: got %08x want %08x", cpu.regs.PC, handler)
+	}
+}
+
+// faultingDevice answers for 0x900000-0x9fffff and fails every access with
+// the error fault returns, the way a device may wrap the fault it reports.
+// The tests pass it as a pointer: its func field makes the value unhashable.
+type faultingDevice struct {
+	fault func(address uint32) error
+}
+
+func (d faultingDevice) AddressRange() (uint32, uint32)        { return 0x900000, 0x9fffff }
+func (d faultingDevice) Read(_ Size, a uint32) (uint32, error) { return 0, d.fault(a) }
+func (d faultingDevice) Write(_ Size, a uint32, _ uint32) error {
+	return d.fault(a)
+}
+func (faultingDevice) Reset() {}
+
+func TestWrappedDeviceFaultTakesException(t *testing.T) {
+	const handler = 0x5000
+	cases := []struct {
+		name        string
+		instruction string
+		fault       func(address uint32) error
+		vector      uint32
+	}{
+		{"read BusError", "MOVE.B (A0),D0",
+			func(a uint32) error { return fmt.Errorf("uart: %w", BusError(a)) }, XBusError},
+		{"write BusError", "MOVE.B D0,(A0)",
+			func(a uint32) error { return fmt.Errorf("uart: %w", BusError(a)) }, XBusError},
+		{"read AddressError", "MOVE.B (A0),D0",
+			func(a uint32) error { return fmt.Errorf("uart: %w", AddressError(a)) }, XAddressError},
+		{"BusError in a join", "MOVE.B (A0),D0",
+			func(a uint32) error { return errors.Join(errors.New("uart: busy"), BusError(a)) }, XBusError},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cpu, ram := newEnvironmentFor(t, M68000, &faultingDevice{tc.fault})
+			cpu.regs.A[0] = 0x900000
+			ram.Write(Long, tc.vector<<2, handler)
+			code := assemble(t, tc.instruction)
+			for i, b := range code {
+				ram.Write(Byte, cpu.regs.PC+uint32(i), uint32(b))
+			}
+
+			if err := cpu.Step(); err != nil {
+				t.Fatalf("Step() = %v, want nil (exception %d taken)", err, tc.vector)
+			}
+			if cpu.regs.PC != handler {
+				t.Errorf("PC = %08x, want handler %08x", cpu.regs.PC, handler)
+			}
+			// The group 0 frame stacks the access address after the status word.
+			if got, _ := ram.Read(Long, cpu.regs.A[7]+2); got != 0x900000 {
+				t.Errorf("stacked access address = %08x, want 00900000", got)
+			}
+		})
+	}
+}
+
+func TestWrappedDeviceFaultWhileStackingHalts(t *testing.T) {
+	wrapped := func(a uint32) error { return fmt.Errorf("uart: %w", BusError(a)) }
+	cpu, ram := newEnvironmentFor(t, M68000, &faultingDevice{wrapped})
+	cpu.regs.A[0] = 0x900000
+	cpu.regs.A[7] = 0x900100 // the bus error frame goes to the faulting device
+	code := assemble(t, "MOVE.B (A0),D0")
+	for i, b := range code {
+		ram.Write(Byte, cpu.regs.PC+uint32(i), uint32(b))
+	}
+
+	err := cpu.Step()
+	if !errors.Is(err, ErrHalted) {
+		t.Fatalf("Step() = %v, want ErrHalted", err)
+	}
+	if _, ok := errors.AsType[BusError](err); !ok {
+		t.Errorf("Step() = %v, want the BusError in its chain", err)
+	}
+	if !cpu.Halted() {
+		t.Error("Halted() = false, want true after a double bus fault")
 	}
 }

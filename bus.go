@@ -9,6 +9,11 @@ import "fmt"
 // contiguous span, or ContainsDevice for a non-contiguous or state-dependent
 // decode (a device may implement both, in which case Contains decides
 // membership and AddressRange only bounds it).
+//
+// Read and Write report a failed bus cycle with a BusError, or an
+// AddressError, holding the address; the CPU then takes that exception. The
+// error may be wrapped: the CPU finds the fault with errors.As. Any other
+// error is returned from Step and the other run methods unchanged.
 type Device interface {
 	Read(Size, uint32) (uint32, error)
 	Write(Size, uint32, uint32) error

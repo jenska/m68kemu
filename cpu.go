@@ -1400,8 +1400,7 @@ var ErrHalted = errors.New("m68kemu: CPU halted by a double bus fault")
 // haltOnFault halts the CPU if err is a bus or address error raised while it
 // processed an exception, and returns any other error unchanged.
 func (cpu *CPU) haltOnFault(err error) error {
-	switch err.(type) {
-	case BusError, AddressError:
+	if _, _, ok := busFault(err); ok {
 		cpu.halted = true
 		cpu.stopped = false
 		return fmt.Errorf("%w: %w", ErrHalted, err)
@@ -1409,14 +1408,21 @@ func (cpu *CPU) haltOnFault(err error) error {
 	return err
 }
 
+// busFault finds a BusError or AddressError in err's chain, so a device may
+// wrap the fault it returns, and reports its exception vector and address.
+func busFault(err error) (vector, address uint32, ok bool) {
+	if be, ok := errors.AsType[BusError](err); ok {
+		return XBusError, uint32(be), true
+	}
+	if ae, ok := errors.AsType[AddressError](err); ok {
+		return XAddressError, uint32(ae), true
+	}
+	return 0, 0, false
+}
+
 func (cpu *CPU) handleFaultError(err error, currentInstruction bool) error {
-	var vector uint32
-	switch err.(type) {
-	case BusError:
-		vector = XBusError
-	case AddressError:
-		vector = XAddressError
-	default:
+	vector, _, ok := busFault(err)
+	if !ok {
 		if err == errExceptionTaken {
 			return nil
 		}
@@ -2362,14 +2368,10 @@ func (cpu *CPU) pcStopReason(options RunUntilOptions) (RunStopReason, bool) {
 }
 
 func faultAddress(address uint32, err error) uint32 {
-	switch fault := err.(type) {
-	case BusError:
-		return uint32(fault)
-	case AddressError:
-		return uint32(fault)
-	default:
-		return address
+	if _, faultAt, ok := busFault(err); ok {
+		return faultAt
 	}
+	return address
 }
 
 func (f faultInfo) statusWord() uint16 {
