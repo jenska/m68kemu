@@ -117,8 +117,9 @@ func (f faultInfo) specialStatusWord020() uint16 {
 
 // specialStatusWord040 returns the MC68040 special status word of an access
 // error: ATC (bit 10) for a fault the MMU reported, RW (8) for a read, the
-// size in bits 6-5 (byte 01, word 10, long 00) and the transfer modifier in
-// bits 2-0. The transfer type (bits 4-3) is 0, a normal access. Operand
+// size in bits 6-5 (byte 01, word 10, long 00, a MOVE16 line 11), the
+// transfer type in bits 4-3 (a normal access 00, MOVE16 01) and the
+// transfer modifier in bits 2-0. Operand
 // accesses to program space, such as PC-relative reads, go through the data
 // memory unit and show as data accesses (MC68040 User's Manual 3.2.5).
 func (f faultInfo) specialStatusWord040() uint16 {
@@ -133,10 +134,12 @@ func (f faultInfo) specialStatusWord040() uint16 {
 	if !f.write {
 		word |= 1 << 8
 	}
-	switch f.size {
-	case Byte:
+	switch {
+	case f.move16:
+		word |= 3<<5 | 1<<3
+	case f.size == Byte:
 		word |= 1 << 5
-	case Word:
+	case f.size == Word:
 		word |= 2 << 5
 	}
 	return word

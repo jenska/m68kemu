@@ -86,6 +86,9 @@ func coprocessorInstruction(cpu *CPU) error {
 		return cpu.mmuInstruction(instructionPC)
 	}
 	if cp == nil {
+		if id == 1 && cpu.model == M68040 {
+			return cpu.unimplementedFPUInstruction(instructionPC)
+		}
 		return cpu.opcodeException(XLineF, instructionPC)
 	}
 	if busy := cpu.coprocessorBusy[id]; busy > cpu.cycles {

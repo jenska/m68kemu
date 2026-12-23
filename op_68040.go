@@ -74,13 +74,13 @@ func move16(cpu *CPU) error {
 	for i := range line {
 		v, err := cpu.read(Long, src&^15+uint32(i)*4)
 		if err != nil {
-			return err
+			return cpu.move16Fault(err)
 		}
 		line[i] = v
 	}
 	for i, v := range line {
 		if err := cpu.write(Long, dst&^15+uint32(i)*4, v); err != nil {
-			return err
+			return cpu.move16Fault(err)
 		}
 	}
 	if incSrc != nil {
@@ -90,4 +90,11 @@ func move16(cpu *CPU) error {
 		*incDst += 16
 	}
 	return nil
+}
+
+// move16Fault marks the access fault err of a MOVE16 as a line transfer, so
+// the access error frame shows the MOVE16 transfer type and the line size.
+func (cpu *CPU) move16Fault(err error) error {
+	cpu.fault.move16 = true
+	return err
 }

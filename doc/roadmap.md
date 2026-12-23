@@ -1,6 +1,6 @@
 # Roadmap: MC68010 to MC68040
 
-m68kemu emulates the whole family from the MC68000 to the MC68040: the MC68000, MC68010, MC68020, MC68030 and MC68040, the MC68030 and MC68040 MMUs and the MC68851 PMMU, and the MC68881/MC68882 FPU and the MC68040's on-chip FPU. The phases below are all done except the MC68040's format $4 frame; this document records how the emulator got there. [Next Steps](#next-steps) lists what is still open.
+m68kemu emulates the whole family from the MC68000 to the MC68040: the MC68000, MC68010, MC68020, MC68030 and MC68040, the MC68030 and MC68040 MMUs and the MC68851 PMMU, and the MC68881/MC68882 FPU and the MC68040's on-chip FPU. The phases below are all done; this document records how the emulator got there. [Next Steps](#next-steps) lists what is still open.
 
 ## Repository Layout
 
@@ -158,7 +158,6 @@ Atari ST. None of them is scheduled yet.
   data caches and the MC68040's caches with the CACR modes are not modelled.
   They matter for timing and for self-modifying code that relies on stale
   cache contents.
-* **The MC68040's format $4 frame** (the last open point of phase 6).
 * **The MC68040's arithmetic FPU exceptions** of implemented instructions.
 * **CALLM/RTM with type $01 module descriptors.**
 * **Overlapped FPU execution** of consecutive FPU instructions.

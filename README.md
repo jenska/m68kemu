@@ -173,7 +173,8 @@ format $7 access error frame, and its on-chip FPU, which executes the whole
 MC68881 instruction set (also what the real chip leaves to software) and
 which `cpu.FPU()` returns. `WithReducedFPU()` makes the FPU trap what the
 real chip leaves to the M68040FPSP, with the FSAVE frames the FPSP reads;
-`WithoutFPU()` gives an MC68LC040.
+`WithoutFPU()` gives an MC68LC040, whose floating-point instructions take
+vector 11 with the format $4 frame that FPU emulation software reads.
 [doc/mc68040.md](doc/mc68040.md) has the details.
 
 ### FPU (MC68881/MC68882)

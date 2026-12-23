@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
 
 ## [Unreleased]
 
+### Added
+
+- The MC68LC040 (`WithModel(M68040)` with `WithoutFPU`) takes the
+  unimplemented floating-point instruction exception with the format $4
+  frame for its floating-point instructions: the PC of the next
+  instruction, the effective address and the PC of the faulted
+  instruction, so FPU emulation software can run. Before, they took the
+  line-F exception with a format $0 frame
+- An access error of MOVE16 shows the MOVE16 transfer type (TT 01) and the
+  line size in the SSW
+- `ExceptionStackFrameFormat4` and `ExceptionStackFrame.EffectiveAddress`,
+  which `ReadExceptionStackFrame` fills for the format $3 and $4 frames
+
 ### Removed
 
 - The command-level API of package `fpu`: `Decode`, `DecodeFor`,

@@ -148,8 +148,13 @@ type (
 		DataInput        uint32
 		InstructionInput uint16
 		// InstructionAddress is the address of the instruction that caused
-		// an MC68020 format $2 or $9 frame.
+		// an MC68020 format $2 or $9 frame or an MC68040 format $4 frame.
+		// For compatibility it also holds the effective address of a format
+		// $3 frame.
 		InstructionAddress uint32
+		// EffectiveAddress is the effective address an MC68040 format $3 or
+		// $4 frame carries.
+		EffectiveAddress uint32
 		// StageBAddress is the address of an MC68020 instruction fetch that
 		// faulted (format $B).
 		StageBAddress uint32
@@ -365,6 +370,8 @@ type (
 		value uint32
 		// atc is set for a fault the MMU reported rather than the bus.
 		atc bool
+		// move16 is set for a fault of an MC68040 MOVE16 line transfer.
+		move16 bool
 	}
 
 	// CPU is an emulated 68000-family processor, returned by NewCPU.
@@ -477,7 +484,10 @@ type (
 		mmu  mmu.MMU
 		pmmu *mmu.MC68851
 		// fpu is the on-chip FPU of an MC68040, attached as coprocessor 1.
-		fpu         *fpu.FPU
+		fpu *fpu.FPU
+		// fpuDecoder sizes the floating-point instructions of an MC68040
+		// without its FPU (see cpu_fpu_disabled.go); made on first use.
+		fpuDecoder  *fpu.Coprocessor
 		translating bool
 		// coprocessors are attached by ID through WithCoprocessor.
 		coprocessors [8]Coprocessor
@@ -530,6 +540,7 @@ const (
 	ExceptionStackFrameFormatB                                  // MC68020: long bus fault
 	ExceptionStackFrameFormat7                                  // MC68040: access error
 	ExceptionStackFrameFormat3                                  // MC68040: floating-point post-instruction (effective address)
+	ExceptionStackFrameFormat4                                  // MC68LC040: unimplemented floating-point instruction (effective address, faulted PC)
 )
 
 const (
@@ -1045,8 +1056,10 @@ func (cpu *CPU) raiseExceptionWithPC(vector uint32, newSR uint16, stackedPC uint
 
 // raiseExceptionFrame is raiseExceptionWithPC with the frame format chosen
 // by the caller: frameFormat 2 or 3 pushes address as the frame's extra long
-// (the effective address of an MC68040 floating-point exception), and -1
-// picks the format the vector uses.
+// (the effective address of an MC68040 floating-point exception), 4 pushes
+// address and the address of the faulted instruction (an MC68LC040's
+// unimplemented floating-point instruction), and -1 picks the format the
+// vector uses.
 func (cpu *CPU) raiseExceptionFrame(vector uint32, newSR uint16, stackedPC, exceptionPC uint32, frameFormat int, address uint32) error {
 	if vector > 255 {
 		return fmt.Errorf("invalid vector %d", vector)
@@ -1076,16 +1089,26 @@ func (cpu *CPU) raiseExceptionFrame(vector uint32, newSR uint16, stackedPC, exce
 	// adds the format/vector word above them; the MC68020 format $2 frame
 	// also the address of the instruction that caused the exception.
 	format := ExceptionStackFrameGroup12
-	var instructionAddress uint32
+	var instructionAddress, effectiveAddress uint32
 	if cpu.model != M68000 {
 		format = ExceptionStackFrameFormat0
-		if frameFormat == 2 || frameFormat == 3 {
+		switch frameFormat {
+		case 2, 3:
 			format = ExceptionStackFrameFormat2
 			if frameFormat == 3 {
-				format = ExceptionStackFrameFormat3
+				format, effectiveAddress = ExceptionStackFrameFormat3, address
 			}
 			instructionAddress = address
 			if err := cpu.pushException(Long, instructionAddress); err != nil {
+				return err
+			}
+		case 4:
+			format = ExceptionStackFrameFormat4
+			instructionAddress, effectiveAddress = opcodeAddress, address
+			if err := cpu.pushException(Long, instructionAddress); err != nil {
+				return err
+			}
+			if err := cpu.pushException(Long, effectiveAddress); err != nil {
 				return err
 			}
 		}
@@ -1116,6 +1139,7 @@ func (cpu *CPU) raiseExceptionFrame(vector uint32, newSR uint16, stackedPC, exce
 	if format != ExceptionStackFrameGroup12 {
 		frame.VectorOffset = uint16(vectorOffset)
 		frame.InstructionAddress = instructionAddress
+		frame.EffectiveAddress = effectiveAddress
 	}
 	cpu.dispatchException(ExceptionInfo{
 		Vector:        vector,
@@ -2526,7 +2550,7 @@ func ReadExceptionStackFrame(bus AddressBus, sp uint32, format ExceptionStackFra
 		frame.PC = read(Long, 10)
 	case ExceptionStackFrameFormat0, ExceptionStackFrameFormat8, ExceptionStackFrameFormat1,
 		ExceptionStackFrameFormat2, ExceptionStackFrameFormat9, ExceptionStackFrameFormatA, ExceptionStackFrameFormatB,
-		ExceptionStackFrameFormat7, ExceptionStackFrameFormat3:
+		ExceptionStackFrameFormat7, ExceptionStackFrameFormat3, ExceptionStackFrameFormat4:
 		frame.SR = uint16(read(Word, 0))
 		frame.PC = read(Long, 2)
 		frame.VectorOffset = uint16(read(Word, 6)) & 0x0fff
@@ -2537,8 +2561,14 @@ func ReadExceptionStackFrame(bus AddressBus, sp uint32, format ExceptionStackFra
 			frame.DataOutput = read(Word, 16)
 			frame.DataInput = read(Word, 20)
 			frame.InstructionInput = uint16(read(Word, 24))
-		case ExceptionStackFrameFormat2, ExceptionStackFrameFormat9, ExceptionStackFrameFormat3:
+		case ExceptionStackFrameFormat2, ExceptionStackFrameFormat9:
 			frame.InstructionAddress = read(Long, 8)
+		case ExceptionStackFrameFormat3:
+			frame.InstructionAddress = read(Long, 8)
+			frame.EffectiveAddress = frame.InstructionAddress
+		case ExceptionStackFrameFormat4:
+			frame.EffectiveAddress = read(Long, 8)
+			frame.InstructionAddress = read(Long, 12)
 		case ExceptionStackFrameFormat7:
 			frame.StatusWord = uint16(read(Word, 12))
 			frame.FaultAddress = read(Long, 20)

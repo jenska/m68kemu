@@ -127,3 +127,33 @@ func TestMove16NotOnMC68030(t *testing.T) {
 		t.Fatalf("MOVE16 on an MC68030: PC = %x, want the line-F handler", cpu.regs.PC)
 	}
 }
+
+func TestMove16AccessErrorSSW(t *testing.T) {
+	// A MOVE16 fault shows the MOVE16 transfer type (TT 01) and the line
+	// size (11) in the SSW of the format $7 frame; other accesses show a
+	// normal transfer.
+	for _, tt := range []struct {
+		source string
+		a0, a1 uint32
+		ssw    uint16
+	}{
+		{"MOVE16 (A0)+,(A1)+", 0x20000, 0x4000, 0x0100 | 3<<5 | 1<<3 | 5}, // read
+		{"MOVE16 (A0)+,(A1)+", 0x3000, 0x20000, 3<<5 | 1<<3 | 5},          // write
+		{"MOVE.L (A0),D0", 0x20000, 0, 0x0100 | 5},                        // a normal long read
+	} {
+		cpu, ram := run040(t, tt.source, 1, func(c *CPU, ram *RAM) {
+			c.regs.A[0], c.regs.A[1] = tt.a0, tt.a1
+			ram.Write(Long, XBusError<<2, 0x6000)
+		})
+		if cpu.regs.PC != 0x6000 {
+			t.Fatalf("%s: PC = %x, want the access error handler", tt.source, cpu.regs.PC)
+		}
+		sp := cpu.regs.A[7]
+		if fw, _ := ram.Read(Word, sp+6); fw>>12 != 7 {
+			t.Fatalf("%s: format/vector word %04x, want format $7", tt.source, fw)
+		}
+		if ssw, _ := ram.Read(Word, sp+0xc); uint16(ssw) != tt.ssw {
+			t.Errorf("%s: SSW = %04x, want %04x", tt.source, ssw, tt.ssw)
+		}
+	}
+}
