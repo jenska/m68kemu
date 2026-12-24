@@ -269,20 +269,28 @@ func chkInstruction(cpu *CPU) error {
 	value := int32(int16(*reg))
 	upper := int32(int16(bound))
 
-	replaceStatusFlags(cpu, statusMaskNZVC, 0)
-
-	if value < 0 {
-		cpu.regs.SR |= srNegative
-		return cpu.exceptionWithCycles(6, chkExceptionCycles(cpu.regs.IR))
+	// The manual leaves Z, V and C undefined. The MC68000 sets Z from Dn,
+	// clears V and C, and changes N only when it traps: set below zero,
+	// clear above the bound.
+	flags := uint16(0)
+	if value == 0 {
+		flags |= srZero
 	}
-
+	switch {
+	case value < 0:
+		flags |= srNegative
+	case value > upper:
+	default:
+		flags |= cpu.regs.SR & srNegative
+	}
+	replaceStatusFlags(cpu, statusMaskNZVC, flags)
 	if value > upper {
-		cpu.regs.SR |= srCarry
-		return cpu.exceptionWithCycles(6, chkExceptionCycles(cpu.regs.IR))
+		// The MC68000 tests the bound first, and traps 2 cycles sooner
+		// for it than for a negative Dn.
+		return cpu.exceptionWithCycles(6, chkExceptionCycles(cpu.regs.IR)-2)
 	}
-
-	if value == upper {
-		cpu.regs.SR |= srZero
+	if value < 0 {
+		return cpu.exceptionWithCycles(6, chkExceptionCycles(cpu.regs.IR))
 	}
 	return nil
 }

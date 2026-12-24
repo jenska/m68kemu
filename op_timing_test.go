@@ -242,6 +242,10 @@ var timingReference = []timingCase{
 	{asm: "MULS.W D0,D1", want: 38},
 	{asm: "MULS.W D0,D1", want: 70, setup: withD(0, 0x5555)},
 	{asm: "DIVU.W D0,D1", want: 10, setup: func(c *CPU, _ *RAM) { c.regs.D[0], c.regs.D[1] = 1, 0x10000 }},
+	// A quotient too big only for its sign ends DIVS as soon as one that
+	// the dividend's high word shows.
+	{asm: "DIVS.W D0,D1", want: 16, setup: func(c *CPU, _ *RAM) { c.regs.D[0], c.regs.D[1] = 1, 0x8000 }},
+	{asm: "DIVS.W D0,D1", want: 18, setup: func(c *CPU, _ *RAM) { c.regs.D[0], c.regs.D[1] = 1, 0xffff7fff }},
 	{asm: "TAS D1", want: 4},
 	{asm: "TAS (A0)", want: 18},
 	{asm: "SEQ D1", want: 6, setup: withSR(srZ)},

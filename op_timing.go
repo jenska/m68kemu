@@ -180,10 +180,17 @@ func divsCycles(dividend int32, divisor int16) uint32 {
 	if divisor < 0 {
 		absDivisor = uint32(uint16(-divisor))
 	}
-	if absDividend>>16 >= absDivisor {
-		return (mcycles + 2) * 2 // overflow
-	}
+	// Any overflow ends the division early, not only one the comparison of
+	// the dividend's high word with the divisor shows: one in the quotient's
+	// sign takes no longer on the MC68000.
 	quotient := absDividend / absDivisor
+	limit := uint32(0x7fff)
+	if (dividend < 0) != (divisor < 0) {
+		limit = 0x8000
+	}
+	if quotient > limit {
+		return (mcycles + 2) * 2
+	}
 	mcycles += 55
 	if divisor >= 0 {
 		if dividend >= 0 {

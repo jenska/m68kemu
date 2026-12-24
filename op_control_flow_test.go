@@ -152,5 +152,13 @@ func TestControlFlow(t *testing.T) {
 		{name: "CHK in bounds", src: "CHK D1,D0", d: regs{0: 5, 1: 10}, ccr: "-nzvc"},
 		{name: "CHK negative", src: "CHK D1,D0", d: regs{0: 0xffffffff, 1: 10},
 			mem: []mem{{6 << 2, Long, 0x4000}}, wantPC: 0x4000, wantSR: 0x2708},
+		// The flags the manual leaves undefined, as the MC68000 sets them:
+		// Z from Dn, V and C clear, N changed only by a trap.
+		{name: "CHK above the bound clears N", src: "CHK D1,D0", sr: 0x270b, d: regs{0: 20, 1: 10},
+			mem: []mem{{6 << 2, Long, 0x4000}}, wantPC: 0x4000, wantSR: 0x2700},
+		{name: "CHK negative above a negative bound", src: "CHK D1,D0", d: regs{0: 0xffffffff, 1: 0xfffffffb},
+			mem: []mem{{6 << 2, Long, 0x4000}}, wantPC: 0x4000, wantSR: 0x2708},
+		{name: "CHK in bounds keeps N", src: "CHK D1,D0", sr: 0x2708, d: regs{0: 5, 1: 10}, ccr: "-Nzvc"},
+		{name: "CHK zero sets Z", src: "CHK D1,D0", sr: 0x2703, d: regs{0: 0, 1: 10}, ccr: "-nZvc"},
 	})
 }

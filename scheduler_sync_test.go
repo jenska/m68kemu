@@ -13,7 +13,8 @@ func TestExceptionCyclesReachScheduler(t *testing.T) {
 		want uint64
 	}{
 		{"DIVU by zero", "DIVU.W D0,D1", 0x2700, 38},
-		{"CHK out of range", "CHK.W D0,D1", 0x2700, 40},
+		{"CHK below zero", "CHK.W D0,D1", 0x2700, 40},
+		{"CHK above the bound", "CHK.W D1,D0", 0x2700, 38},
 		{"RESET in user mode", "RESET", 0x0700, 34},
 		{"RESET in supervisor mode", "RESET", 0x2700, 132},
 		{"TRAPV with V set", "TRAPV", 0x2702, 34},

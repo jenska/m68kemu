@@ -303,14 +303,14 @@ func divu(cpu *CPU) error {
 		return err
 	}
 	if divisor == 0 {
-		return cpu.exceptionWithCycles(XDivByZero, divExceptionCycles(cpu.regs.IR))
+		return divideByZero(cpu)
 	}
 
 	dividend := *dx(cpu)
 	cpu.addCycles(divuCycles(dividend, uint16(divisor)))
 	quotient := dividend / divisor
 	if quotient > 0xffff {
-		replaceStatusFlags(cpu, statusMaskNZVC, srOverflow)
+		divideOverflow(cpu)
 		return nil
 	}
 	remainder := dividend % divisor
@@ -330,20 +330,33 @@ func divs(cpu *CPU) error {
 	}
 	divisor := int32(int16(divisorRaw))
 	if divisor == 0 {
-		return cpu.exceptionWithCycles(XDivByZero, divExceptionCycles(cpu.regs.IR))
+		return divideByZero(cpu)
 	}
 
 	dividend := int32(*dx(cpu))
 	cpu.addCycles(divsCycles(dividend, int16(divisor)))
 	quotient := dividend / divisor
 	if quotient > 0x7fff || quotient < -0x8000 {
-		replaceStatusFlags(cpu, statusMaskNZVC, srOverflow)
+		divideOverflow(cpu)
 		return nil
 	}
 	remainder := dividend % divisor
 	*dx(cpu) = uint32(uint16(remainder))<<16 | uint32(uint16(quotient))
 	updateNZClearVC(cpu, uint32(quotient), Word)
 	return nil
+}
+
+// divideOverflow sets the flags of a DIVU or DIVS whose quotient does not
+// fit in a word: V set, C clear, and N and Z unchanged on the MC68000.
+func divideOverflow(cpu *CPU) {
+	cpu.regs.SR = cpu.regs.SR&^srCarry | srOverflow
+}
+
+// divideByZero takes the divide-by-zero exception of DIVU or DIVS. The
+// manual leaves N, Z and V undefined; the MC68000 clears them, and C.
+func divideByZero(cpu *CPU) error {
+	replaceStatusFlags(cpu, statusMaskNZVC, 0)
+	return cpu.exceptionWithCycles(XDivByZero, divExceptionCycles(cpu.regs.IR))
 }
 
 func mulu(cpu *CPU) error {
@@ -806,20 +819,19 @@ func registerBCD(b *tableBuilder) {
 func abcd(cpu *CPU) error { return abcdSbcd(cpu, bcdAdd) }
 func sbcd(cpu *CPU) error { return abcdSbcd(cpu, bcdSub) }
 
-// abcdSbcd is ABCD or SBCD, Dy,Dx or -(Ay),-(Ax).
-func abcdSbcd(cpu *CPU, op func(src, dst byte, extend bool) (byte, bool)) error {
-	src, dst, err := bcdOperands(cpu)
+// abcdSbcd is ABCD or SBCD, Dy,Dx or -(Ay),-(Ax). Its memory form steps the
+// registers as ADDX does, so -(An),-(An) reads two bytes one below the other.
+func abcdSbcd(cpu *CPU, op func(src, dst byte, extend bool) (byte, uint16)) error {
+	src, dst, err := extendOperands(cpu, Byte)
 	if err != nil {
 		return err
 	}
 
-	prevZero := cpu.regs.SR&srZero != 0
-	result, carry := op(src.value, dst.value, cpu.regs.SR&srExtend != 0)
-	if err := dst.write(result); err != nil {
+	result, flags := op(byte(src.value), byte(dst.value), cpu.regs.SR&srExtend != 0)
+	if err := dst.write(uint32(result)); err != nil {
 		return err
 	}
-
-	updateBCDFlags(cpu, result, carry, prevZero, true)
+	setBCDFlags(cpu, result, flags)
 	return nil
 }
 
@@ -833,112 +845,75 @@ func nbcd(cpu *CPU) error {
 		return err
 	}
 
-	prevZero := cpu.regs.SR&srZero != 0
-	result, borrow := bcdSub(byte(value), 0, cpu.regs.SR&srExtend != 0)
+	result, flags := bcdSub(byte(value), 0, cpu.regs.SR&srExtend != 0)
 	if err := dst.write(uint32(result)); err != nil {
 		return err
 	}
-
-	updateBCDFlags(cpu, result, borrow, prevZero, false)
-
+	setBCDFlags(cpu, result, flags)
 	return nil
 }
 
-func updateBCDFlags(cpu *CPU, result byte, carry bool, prevZero bool, propagateZero bool) {
-	cpu.regs.SR &^= srCarry | srOverflow | srNegative
-	if carry {
-		cpu.regs.SR |= srCarry | srExtend
-	} else {
-		cpu.regs.SR &^= srExtend
+// setBCDFlags sets the flags of ABCD, SBCD and NBCD: X, C, N and V from flags,
+// and Z cleared by a nonzero result but otherwise unchanged, so that a chain
+// of operations on a multi-byte number tests the whole number for zero.
+func setBCDFlags(cpu *CPU, result byte, flags uint16) {
+	sr := cpu.regs.SR&^(srExtend|srNegative|srOverflow|srCarry) | flags
+	if result != 0 {
+		sr &^= srZero
 	}
-
-	zero := result == 0
-	if propagateZero {
-		zero = zero && prevZero
-	}
-	if zero {
-		cpu.regs.SR |= srZero
-	} else {
-		cpu.regs.SR &^= srZero
-	}
+	cpu.regs.SR = sr
 }
 
-func bcdAdd(src, dst byte, extend bool) (byte, bool) {
-	// Calculate binary sum of low nibbles to detect half-carry
-	x := int(b2i(extend))
-	lo := (int(src) & 0x0F) + (int(dst) & 0x0F) + x
-	sum := int(src) + int(dst) + x
-
-	// Adjust if low nibble overflowed (>9) or half-carry occurred
-	if lo > 9 {
+// bcdAdd is dst + src + X in BCD, with the flags it sets other than Z. The
+// manual leaves N and V undefined; they are what the MC68000 gives, N from
+// the result's top bit and V set when the decimal correction turned bit 7
+// on. Digits above 9 are corrected as the real CPU does: the low digit when
+// it passes 9, the high when the sum passes 0x9f.
+func bcdAdd(src, dst byte, extend bool) (byte, uint16) {
+	x := uint16(b2i(extend))
+	binary := uint16(dst) + uint16(src) + x
+	sum := uint16(dst&0x0f) + uint16(src&0x0f) + x
+	if sum > 0x09 {
 		sum += 0x06
 	}
-
-	carry := sum > 0x99
-	if carry {
+	sum += uint16(dst&0xf0) + uint16(src&0xf0)
+	if sum > 0x9f {
 		sum += 0x60
 	}
-
-	return byte(sum), carry
+	return byte(sum), bcdFlags(sum, sum > 0xff, ^binary&sum&0x80 != 0)
 }
 
-func bcdSub(src, dst byte, extend bool) (byte, bool) {
-	e := int(b2i(extend))
-	low := (int(dst) & 0x0f) - (int(src) & 0x0f) - e
-	diff := int(dst) - int(src) - e
-
+// bcdSub is dst - src - X in BCD, with the flags it sets other than Z. V is
+// set when the decimal correction turned bit 7 off.
+func bcdSub(src, dst byte, extend bool) (byte, uint16) {
+	x := int(b2i(extend))
+	binary := int(dst) - int(src) - x
+	high := int(dst&0xf0) - int(src&0xf0)
+	if binary < 0 {
+		high -= 0x60
+	}
+	low := int(dst&0x0f) - int(src&0x0f) - x
+	lowCorrection := 0
 	if low < 0 {
-		diff -= 0x06
+		lowCorrection = 0x06
 	}
-
-	borrow := diff < 0
-	if borrow {
-		diff -= 0x60
-	}
-
-	return byte(diff), borrow
+	diff := low + high - lowCorrection
+	borrow := (binary-lowCorrection)&0x300 != 0
+	return byte(diff), bcdFlags(uint16(diff), borrow, binary&^diff&0x80 != 0)
 }
 
-type bcdOperand struct {
-	value byte
-	write func(byte) error
-}
-
-func bcdOperands(cpu *CPU) (bcdOperand, bcdOperand, error) {
-	if (cpu.regs.IR>>3)&0x1 == 0 {
-		srcReg := dy(cpu)
-		dstReg := dx(cpu)
-		return bcdOperand{value: byte(*srcReg & 0xff)}, bcdOperand{
-			value: byte(*dstReg & 0xff),
-			write: func(v byte) error {
-				*dstReg = (*dstReg & 0xffffff00) | uint32(v)
-				return nil
-			},
-		}, nil
+func bcdFlags(result uint16, carry, overflow bool) uint16 {
+	var flags uint16
+	if result&0x80 != 0 {
+		flags |= srNegative
 	}
-
-	sourceReg := y(cpu.regs.IR)
-	destReg := x(cpu.regs.IR)
-	sourceAddr := cpu.regs.A[sourceReg] - addressRegisterStep(sourceReg, Byte)
-	destAddr := cpu.regs.A[destReg] - addressRegisterStep(destReg, Byte)
-	cpu.regs.A[sourceReg] = sourceAddr
-	cpu.regs.A[destReg] = destAddr
-
-	srcValue, err := cpu.read(Byte, sourceAddr)
-	if err != nil {
-		return bcdOperand{}, bcdOperand{}, err
+	if overflow {
+		flags |= srOverflow
 	}
-	dstValue, err := cpu.read(Byte, destAddr)
-	if err != nil {
-		return bcdOperand{}, bcdOperand{}, err
+	if carry {
+		flags |= srExtend | srCarry
 	}
-
-	return bcdOperand{value: byte(srcValue)}, bcdOperand{
-		value: byte(dstValue),
-		write: func(v byte) error {
-			return cpu.writeOperand(Byte, destAddr, uint32(v))
-		},
-	}, nil
+	return flags
 }
 
 // bcdCycleCalculator times ABCD/SBCD (table 8-11).

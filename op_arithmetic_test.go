@@ -10,8 +10,9 @@ func TestBCD(t *testing.T) {
 			mem:   []mem{{0x0200, Byte, 0x01}, {0x0100, Byte, 0x09}},
 			wantA: regs{0: 0x0200, 1: 0x0100}, wantMem: []mem{{0x0200, Byte, 0x10}}},
 		{name: "SBCD borrow", src: "SBCD D0,D1", d: regs{0: 0x01, 1: 0x00}, wantD: regs{1: 0x99}, ccr: "X-z-C"},
-		{name: "NBCD register", src: "NBCD D3", sr: srX, d: regs{3: 0x01}, wantD: regs{3: 0x98}, ccr: "X-z-C"},
-		{name: "NBCD zero", src: "NBCD D2", wantD: regs{2: 0x00}, ccr: "x-Z-c"},
+		{name: "NBCD register", src: "NBCD D3", sr: srX, d: regs{3: 0x01}, wantD: regs{3: 0x98}, ccr: "XNzvC"},
+		{name: "NBCD zero", src: "NBCD D2", sr: 0x2700 | srZero, wantD: regs{2: 0x00}, ccr: "xnZvc"},
+		{name: "NBCD zero needs prior Z", src: "NBCD D2", wantD: regs{2: 0x00}, ccr: "--z--"},
 		{name: "NBCD byte steps A7 by 2", src: "NBCD -(A7)", a: regs{7: 0x3002},
 			mem: []mem{{0x3000, Byte, 0x01}}, wantA: regs{7: 0x3000}, wantMem: []mem{{0x3000, Byte, 0x99}}},
 		// Z is only ever cleared: it stays set for a zero result.
@@ -20,6 +21,20 @@ func TestBCD(t *testing.T) {
 		{name: "ABCD zero needs prior Z", src: "ABCD D0,D1", wantD: regs{1: 0x00}, ccr: "--z--"},
 		{name: "SBCD zero clears", src: "SBCD D0,D1", sr: 0x2700 | srZero, d: regs{1: 0x01}, wantD: regs{1: 0x01}, ccr: "--z--"},
 		{name: "SBCD zero needs prior Z", src: "SBCD D0,D1", wantD: regs{1: 0x00}, ccr: "--z--"},
+		// N is the result's top bit, V is set when the decimal correction
+		// changed it, as on the MC68000.
+		{name: "ABCD correction sets V", src: "ABCD D0,D1", d: regs{0: 0x01, 1: 0x79}, wantD: regs{1: 0x80}, ccr: "xNzVc"},
+		{name: "SBCD correction sets V", src: "SBCD D0,D1", d: regs{0: 0x80, 1: 0x00}, wantD: regs{1: 0x20}, ccr: "XnzVC"},
+		// Digits above 9: the high digit is corrected only past 0x9f.
+		{name: "ABCD invalid digits", src: "ABCD D0,D1", d: regs{0: 0x2d, 1: 0x69}, wantD: regs{1: 0x9c}, ccr: "xNzvc"},
+		{name: "SBCD invalid digits", src: "SBCD D0,D1", d: regs{0: 0xec, 1: 0xf1}, wantD: regs{1: 0xff}, ccr: "XNzvC"},
+		// -(An),-(An) decrements An for each operand in turn.
+		{name: "ABCD same register", src: "ABCD -(A5),-(A5)", a: regs{5: 0x3002},
+			mem:   []mem{{0x3000, Byte, 0x19}, {0x3001, Byte, 0x20}},
+			wantA: regs{5: 0x3000}, wantMem: []mem{{0x3000, Byte, 0x39}}},
+		{name: "SBCD same register", src: "SBCD -(A1),-(A1)", a: regs{1: 0x3002},
+			mem:   []mem{{0x3000, Byte, 0x39}, {0x3001, Byte, 0x20}},
+			wantA: regs{1: 0x3000}, wantMem: []mem{{0x3000, Byte, 0x19}}},
 	})
 }
 
@@ -228,5 +243,20 @@ func TestExtendArithmeticLong(t *testing.T) {
 			d: regs{0: 0x7fff, 1: 0x8000}, wantD: regs{1: 0}, ccr: "xnzVc"},
 		{name: "NEGX.L of all ones", src: "NEGX.L D0", sr: 0x2710,
 			d: regs{0: 0xffffffff}, wantD: regs{0: 0}, ccr: "Xnz-C"},
+	})
+}
+
+// TestDivideFlags covers the flags the manual leaves undefined for DIVU and
+// DIVS, as the MC68000 sets them.
+func TestDivideFlags(t *testing.T) {
+	runInstrCases(t, []instrCase{
+		{name: "DIVU overflow keeps N and Z", src: "DIVU D0,D1", sr: 0x270d, d: regs{0: 1, 1: 0x10000},
+			wantD: regs{1: 0x10000}, ccr: "-NZVc"},
+		{name: "DIVS sign overflow keeps N and Z", src: "DIVS D0,D1", sr: 0x270d, d: regs{0: 1, 1: 0x8000},
+			wantD: regs{1: 0x8000}, ccr: "-NZVc"},
+		{name: "DIVU by zero clears N, Z, V and C", src: "DIVU D0,D1", sr: 0x270f,
+			mem: []mem{{5 << 2, Long, 0x4000}}, wantPC: 0x4000, wantSR: 0x2700},
+		{name: "DIVS by zero clears N, Z, V and C", src: "DIVS D0,D1", sr: 0x271f,
+			mem: []mem{{5 << 2, Long, 0x4000}}, wantPC: 0x4000, wantSR: 0x2710},
 	})
 }

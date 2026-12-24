@@ -158,13 +158,17 @@ Atari ST. None of them is scheduled yet.
 * **The MC68000's address error timing** (done): a bus or address error
   costs 50 cycles and what the instruction spent before the fault, as in
   every address error case of the suite.
-* **The rest of the SingleStepTests 68000 suite:** about 5% of the other
-  cases differ. Most are the undefined flags of ABCD, SBCD, NBCD, CHK,
-  DIVU and DIVS, then cycle counts (TAS, EXG, ADDQ.L and SUBQ.L to An,
-  BTST), LINK A7, and MOVEM that loads its own base register. The suite
-  also expects ASR by more than the operand size to clear C and X for a
-  negative operand; the emulator sets them from the sign bit, as Musashi
-  and the current Clock Signal, whose author made the suite, do.
+* **The undefined flags of ABCD, SBCD, NBCD, CHK, DIVU and DIVS** (done):
+  they are set as in every case of the suite, with CHK's and DIVS's
+  overflow timing.
+* **The rest of the SingleStepTests 68000 suite:** about 2% of the other
+  cases differ. Most are cycle counts (TAS, EXG, ADDQ.L and SUBQ.L to An,
+  BTST), then LINK A7 and MOVEM that loads its own base register. The
+  suite also expects ASR by more than the operand size to clear C and X
+  for a negative operand; the emulator sets them from the sign bit, as
+  Musashi and the current Clock Signal, whose author made the suite, do.
+  Its one division by zero stacks the PC of the DIVU itself; the
+  emulator stacks that of the next instruction, as the manual says.
 * **The RESET instruction** (done): it calls `Reset` on every device, the
   same as `Bus.Reset` at a cold start, but `ResetInstruction` on a
   `ResetInstructionDevice`, which the reset pulse affects differently.

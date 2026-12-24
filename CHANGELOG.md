@@ -113,6 +113,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
 
 ### Fixed
 
+- ABCD, SBCD and NBCD set N from the result's top bit and V when the
+  decimal correction changes that bit, and correct digits above 9 as the
+  MC68000 does. NBCD leaves Z unchanged for a zero result, as ABCD and
+  SBCD do. Before, they cleared N and V, corrected a sum above 0x99
+  rather than 0x9f, and NBCD set Z for a zero result
+- ABCD and SBCD -(An),-(An) with the same register read two bytes, one
+  below the other. Before, they read the same byte twice
+- CHK sets Z from Dn, clears V and C, and changes N only when it traps.
+  A trap for Dn above the bound takes 38 cycles, 2 fewer than one for a
+  negative Dn. Before, CHK cleared N, Z, V and C before its test, and
+  both traps took 40 cycles
+- DIVU and DIVS leave N and Z unchanged on overflow, and a division by
+  zero clears N, Z, V and C. Before, overflow cleared N and Z, and a
+  division by zero left the flags alone
+- DIVS that overflows only in the sign of its quotient takes the 16 or 18
+  cycles of the other overflows, not the time of a whole division
 - MOVEP leaves the condition codes alone. Before, it set N and Z and
   cleared V and C
 - ADDX.L sets C and X for a carry out of bit 31, and ADDX, SUBX and NEGX
