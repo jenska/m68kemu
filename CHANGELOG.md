@@ -108,6 +108,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
 
 ### Fixed
 
+- MOVEP leaves the condition codes alone. Before, it set N and Z and
+  cleared V and C
+- ADDX.L sets C and X for a carry out of bit 31, and ADDX, SUBX and NEGX
+  get V, C and X right for a source of all ones plus X. Before, the sum
+  wrapped in 32 bits
 - ADDX and SUBX -(An),-(An) with the same register read two operands, one
   below the other. Before, they read the same word twice
 - A device may wrap the `BusError` or `AddressError` it returns, for

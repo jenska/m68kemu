@@ -213,3 +213,20 @@ func TestMulDivImmediateInstructions(t *testing.T) {
 	step(0, 15)
 	step(1, 14)
 }
+
+// TestExtendArithmeticLong covers the carry out of a long and a source of
+// all ones plus X, which wrap in 32 bits.
+func TestExtendArithmeticLong(t *testing.T) {
+	runInstrCases(t, []instrCase{
+		{name: "ADDX.L carry out", src: "ADDX.L D6,D5", sr: 0x2718,
+			d: regs{6: 0x7b56b0ad, 5: 0xd9537887}, wantD: regs{5: 0x54aa2935}, wantSR: 0x2711},
+		{name: "ADDX.L all ones plus X", src: "ADDX.L D0,D1", sr: 0x2714,
+			d: regs{0: 0xffffffff, 1: 0}, wantD: regs{1: 0}, ccr: "XnZvC"},
+		{name: "SUBX.L all ones plus X", src: "SUBX.L D0,D1", sr: 0x2710,
+			d: regs{0: 0xffffffff, 1: 0}, wantD: regs{1: 0}, ccr: "XnzvC"},
+		{name: "SUBX.W overflow with X", src: "SUBX.W D0,D1", sr: 0x2710,
+			d: regs{0: 0x7fff, 1: 0x8000}, wantD: regs{1: 0}, ccr: "xnzVc"},
+		{name: "NEGX.L of all ones", src: "NEGX.L D0", sr: 0x2710,
+			d: regs{0: 0xffffffff}, wantD: regs{0: 0}, ccr: "Xnz-C"},
+	})
+}

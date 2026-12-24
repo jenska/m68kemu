@@ -719,48 +719,52 @@ func registerExtendInstruction(b *tableBuilder, op instruction, base uint16, cal
 	}
 }
 
+// addWithExtend is dst + src + X at size, the arithmetic of ADDX. It works
+// in 64 bits, so the carry out of a long and a source of all ones plus X
+// are not lost.
 func addWithExtend(src, dst uint32, size Size, extend bool) (uint32, uint16) {
-	operand2 := (src & size.mask()) + b2i(extend)
-	result := (dst & size.mask()) + operand2
-	masked := result & size.mask()
+	mask, sign := size.mask(), size.signBit()
+	src, dst = src&mask, dst&mask
+	sum := uint64(dst) + uint64(src) + uint64(b2i(extend))
+	res := uint32(sum) & mask
 
 	var sr uint16
-	if masked == 0 {
+	if res == 0 {
 		sr |= srZero
 	}
-	if masked&size.signBit() != 0 {
+	if res&sign != 0 {
 		sr |= srNegative
 	}
-
-	if ((^(dst ^ operand2)) & (masked ^ dst) & size.signBit()) != 0 {
+	if ^(src^dst)&(res^dst)&sign != 0 {
 		sr |= srOverflow
 	}
-	if result&^size.mask() != 0 {
+	if sum > uint64(mask) {
 		sr |= srCarry | srExtend
 	}
-	return masked, sr
+	return res, sr
 }
 
+// subWithExtend is dst - src - X at size, the arithmetic of SUBX and NEGX.
 func subWithExtend(src, dst uint32, size Size, extend bool) (uint32, uint16) {
-	operand2 := (src & size.mask()) + b2i(extend)
-	result := (dst & size.mask()) - operand2
-	masked := result & size.mask()
+	mask, sign := size.mask(), size.signBit()
+	src, dst = src&mask, dst&mask
+	subtrahend := uint64(src) + uint64(b2i(extend))
+	res := uint32(uint64(dst)-subtrahend) & mask
 
 	var sr uint16
-	if masked == 0 {
+	if res == 0 {
 		sr |= srZero
 	}
-	if masked&size.signBit() != 0 {
+	if res&sign != 0 {
 		sr |= srNegative
 	}
-
-	if ((dst ^ operand2) & (dst ^ masked) & size.signBit()) != 0 {
+	if (src^dst)&(res^dst)&sign != 0 {
 		sr |= srOverflow
 	}
-	if (dst & size.mask()) < operand2 {
+	if uint64(dst) < subtrahend {
 		sr |= srCarry | srExtend
 	}
-	return masked, sr
+	return res, sr
 }
 
 func updateExtendZeroFlag(flags uint16, size Size, result uint32, prevZero bool) uint16 {

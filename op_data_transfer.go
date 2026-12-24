@@ -367,9 +367,7 @@ func movep(cpu *CPU) error {
 			}
 		}
 	}
-
-	updateNZClearVC(cpu, value, size)
-	return nil
+	return nil // MOVEP leaves the flags alone
 }
 
 func movepCycleCalculator(opcode uint16) uint32 {

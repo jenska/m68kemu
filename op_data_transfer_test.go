@@ -15,15 +15,16 @@ func TestDataTransfer(t *testing.T) {
 		{name: "MOVE.W (An)+,-(An)", src: "MOVE.W (A0)+,-(A1)", a: regs{0: 0x3000, 1: 0x3102},
 			mem: []mem{{0x3100, Word, 0xffff}}, wantA: regs{0: 0x3002, 1: 0x3100},
 			wantMem: []mem{{0x3100, Word, 0}}, ccr: "--Z--"},
+		// MOVEP leaves the flags alone.
 		{name: "MOVEP.W to memory", src: "MOVEP.W D0,(16,A1)", d: regs{0: 0x1234}, a: regs{1: 0x2000},
-			wantMem: []mem{{0x2010, Byte, 0x12}, {0x2012, Byte, 0x34}}, ccr: "-nz--"},
+			sr: 0x2715, wantMem: []mem{{0x2010, Byte, 0x12}, {0x2012, Byte, 0x34}}, wantSR: 0x2715},
 		{name: "MOVEP.W to register", src: "MOVEP.W (16,A2),D2", d: regs{2: 0x11110000}, a: regs{2: 0x2100},
-			mem: []mem{{0x2110, Byte, 0xab}, {0x2112, Byte, 0xcd}}, wantD: regs{2: 0x1111abcd}, ccr: "-N---"},
+			mem: []mem{{0x2110, Byte, 0xab}, {0x2112, Byte, 0xcd}}, sr: 0x2715, wantD: regs{2: 0x1111abcd}, wantSR: 0x2715},
 		{name: "MOVEP.L to memory", src: "MOVEP.L D3,(4,A0)", d: regs{3: 0x89abcdef}, a: regs{0: 0x3000},
-			wantMem: []mem{{0x3004, Byte, 0x89}, {0x3006, Byte, 0xab}, {0x3008, Byte, 0xcd}, {0x300a, Byte, 0xef}}, ccr: "-N---"},
+			wantMem: []mem{{0x3004, Byte, 0x89}, {0x3006, Byte, 0xab}, {0x3008, Byte, 0xcd}, {0x300a, Byte, 0xef}}, sr: 0x2715, wantSR: 0x2715},
 		{name: "MOVEP.L to register", src: "MOVEP.L (8,A4),D4", a: regs{4: 0x4000},
 			mem:   []mem{{0x4008, Byte, 0xfe}, {0x400a, Byte, 0xdc}, {0x400c, Byte, 0xba}, {0x400e, Byte, 0x98}},
-			wantD: regs{4: 0xfedcba98}, ccr: "-N---"},
+			wantD: regs{4: 0xfedcba98}, sr: 0x2715, wantSR: 0x2715},
 		// Hand-encoded to pin the Motorola opmodes: $0188 is MOVEP.W D0,(d16,A0)
 		// and $0148 is MOVEP.L (d16,A0),D0.
 		{name: "MOVEP opmode store", src: "DC.W $0188,0", steps: 1, d: regs{0: 0x1234}, a: regs{0: 0x3000},

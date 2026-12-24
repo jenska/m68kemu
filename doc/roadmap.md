@@ -160,11 +160,13 @@ Atari ST. None of them is scheduled yet.
   before the fault: its prefetches, earlier accesses and internal time,
   which differ by instruction and addressing mode. About 70% of the
   suite's address error cases differ in their cycle count only.
-* **The rest of the SingleStepTests 68000 suite:** about 7% of the other
-  cases differ. Most are flags: the undefined ones of ABCD, SBCD, NBCD,
-  CHK, DIVU and DIVS, and those of ASR, register ADDX.L and MOVEP, which
-  should leave them alone. Then cycle counts (TAS, EXG, ADDQ.L and SUBQ.L
-  to An, BTST), LINK A7, and MOVEM that loads its own base register.
+* **The rest of the SingleStepTests 68000 suite:** about 5% of the other
+  cases differ. Most are the undefined flags of ABCD, SBCD, NBCD, CHK,
+  DIVU and DIVS, then cycle counts (TAS, EXG, ADDQ.L and SUBQ.L to An,
+  BTST), LINK A7, and MOVEM that loads its own base register. The suite
+  also expects ASR by more than the operand size to clear C and X for a
+  negative operand; the emulator sets them from the sign bit, as Musashi
+  and the current Clock Signal, whose author made the suite, do.
 * **The RESET instruction** (done): it calls `Reset` on every device, the
   same as `Bus.Reset` at a cold start, but `ResetInstruction` on a
   `ResetInstructionDevice`, which the reset pulse affects differently.
