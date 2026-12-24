@@ -69,12 +69,34 @@ func move(cpu *CPU) error {
 		return err
 	}
 
+	// The flags are set before the write, also when it faults.
+	updateNZClearVC(cpu, value, size)
 	if err := dst.write(value); err != nil {
+		if cpu.prefetch {
+			cpu.unwindMoveDestination(size, err)
+		}
 		return err
 	}
-
-	updateNZClearVC(cpu, value, size)
 	return nil
+}
+
+// unwindMoveDestination undoes, for an address error of the MC68000's MOVE
+// write, what the destination's addressing mode did to its register: the
+// CPU increments for (An)+ only after the write, and for -(An) it first
+// decrements by 2 and writes the low word of a long there, where it faults.
+func (cpu *CPU) unwindMoveDestination(size Size, err error) {
+	if !isAddressError(err) {
+		return
+	}
+	areg := &cpu.regs.A[(cpu.regs.IR>>9)&7]
+	switch (cpu.regs.IR >> 6) & 7 {
+	case 3: // (An)+: a byte access does not fault
+		*areg -= uint32(size)
+	case 4: // -(An)
+		*areg += uint32(size) - uint32(Word)
+		cpu.fault.accessAddress = *areg
+		cpu.fault.address = *areg & cpu.addrMask
+	}
 }
 
 func moveaw(cpu *CPU) error {
@@ -225,6 +247,9 @@ func movemToRegisters(cpu *CPU) error {
 
 		value, err := cpu.read(size, addr)
 		if err != nil {
+			if mode == 3 && cpu.prefetch && isAddressError(err) {
+				cpu.regs.A[reg] = addr + uint32(Word) // as the MC68000 leaves it
+			}
 			return err
 		}
 
@@ -276,6 +301,11 @@ func movemToMemory(cpu *CPU) error {
 		}
 
 		if err := cpu.write(size, addr, *generalRegister(cpu, uint16(r))); err != nil {
+			if mode == 4 && size == Long && cpu.prefetch && isAddressError(err) {
+				// The MC68000 writes the low word first.
+				cpu.fault.accessAddress = addr + uint32(Word)
+				cpu.fault.address = cpu.fault.accessAddress & cpu.addrMask
+			}
 			return err
 		}
 

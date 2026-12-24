@@ -52,8 +52,7 @@ func branch(cpu *CPU) error {
 				return err
 			}
 		}
-		cpu.regs.PC = uint32(int32(basePC) + displacement)
-		cpu.flowChanged = true
+		return cpu.jumpTo(uint32(int32(basePC) + displacement))
 	}
 	return nil
 }
@@ -93,8 +92,9 @@ func dbcc(cpu *CPU) error {
 	case counter == 0xffff:
 		cpu.addCycles(4) // counter expired: 14
 	default:
-		cpu.regs.PC = uint32(int32(basePC) + int32(int16(displacement)))
-		cpu.flowChanged = true
+		if err := cpu.jumpTo(uint32(int32(basePC) + int32(int16(displacement)))); err != nil {
+			return err
+		}
 		switch {
 		case cpu.loop.active:
 			cpu.loopCycles(loopContinued)
@@ -151,6 +151,9 @@ func scc(cpu *CPU) error {
 	if err != nil {
 		return err
 	}
+	if err := cpu.readBeforeWrite(dst); err != nil {
+		return err
+	}
 
 	if cond == 0 || conditionTrue(cpu, cond) { // ST skips the call
 		if (cpu.regs.IR>>3)&0x7 == 0 {
@@ -188,9 +191,7 @@ func jmp(cpu *CPU) error {
 		return err
 	}
 
-	cpu.regs.PC = target.computedAddress()
-	cpu.flowChanged = true
-	return nil
+	return cpu.jumpTo(target.computedAddress())
 }
 
 // jmpCycleCalculator times JMP (table 8-10).
@@ -307,13 +308,13 @@ func jsr(cpu *CPU) error {
 		return err
 	}
 
+	if cpu.prefetch && target.computedAddress()&1 != 0 {
+		return cpu.jumpFault(target.computedAddress()) // before the push
+	}
 	if err := cpu.push(Long, cpu.regs.PC); err != nil {
 		return err
 	}
-
-	cpu.regs.PC = target.computedAddress()
-	cpu.flowChanged = true
-	return nil
+	return cpu.jumpTo(target.computedAddress())
 }
 
 func rts(cpu *CPU) error {
@@ -321,9 +322,7 @@ func rts(cpu *CPU) error {
 	if err != nil {
 		return err
 	}
-	cpu.regs.PC = addr
-	cpu.flowChanged = true
-	return nil
+	return cpu.jumpTo(addr)
 }
 
 // jsrCycleCalculator times JSR (table 8-10): JMP plus the return address push.

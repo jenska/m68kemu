@@ -262,8 +262,9 @@ func TestBusErrorUsesGroup0StackFrame(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read status word: %v", err)
 	}
-	if statusWord != 0x0015 {
-		t.Fatalf("unexpected status word: got %04x want 0015", statusWord)
+	// Bits 15-5 hold those of the instruction register, MOVE.B (A0),D0.
+	if statusWord != 0x1015 {
+		t.Fatalf("unexpected status word: got %04x want 1015", statusWord)
 	}
 
 	accessAddr, err := ram.Read(Long, expectedSP+2)
@@ -295,8 +296,10 @@ func TestBusErrorUsesGroup0StackFrame(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read PC: %v", err)
 	}
-	if stackedPC != startPC+uint32(Word) {
-		t.Fatalf("unexpected stacked PC: got %08x want %08x", stackedPC, startPC+uint32(Word))
+	// The address of the word prefetched last, less 2: the fault comes
+	// before the prefetch of the next instruction.
+	if stackedPC != startPC {
+		t.Fatalf("unexpected stacked PC: got %08x want %08x", stackedPC, startPC)
 	}
 
 	if cpu.regs.PC != handler {
@@ -355,16 +358,18 @@ func TestBusErrorOnSecondLongWriteCycleUsesFaultCycleAddress(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read status word: %v", err)
 	}
-	if statusWord != 0x0005 {
-		t.Fatalf("unexpected status word: got %04x want 0005", statusWord)
+	if statusWord != 0x2085 { // with the bits of MOVE.L D0,(A0)
+		t.Fatalf("unexpected status word: got %04x want 2085", statusWord)
 	}
 
 	stackedPC, err := system.Read(Long, expectedSP+10)
 	if err != nil {
 		t.Fatalf("read PC: %v", err)
 	}
-	if stackedPC != startPC+uint32(Word) {
-		t.Fatalf("unexpected stacked PC: got %08x want %08x", stackedPC, startPC+uint32(Word))
+	// The address of the word prefetched last, less 2: the fault comes
+	// before the prefetch of the next instruction.
+	if stackedPC != startPC {
+		t.Fatalf("unexpected stacked PC: got %08x want %08x", stackedPC, startPC)
 	}
 
 	written, err := probe.Read(Word, 0x800002)
@@ -424,7 +429,8 @@ func TestBusErrorHandlerCanTrimGroup0FrameBeforeRTE(t *testing.T) {
 		t.Fatalf("RTE failed: %v", err)
 	}
 
-	expectedResumePC := startPC + uint32(Word)
+	// The stacked PC is the faulting instruction's: RTE runs it again.
+	expectedResumePC := startPC
 	if cpu.regs.PC != expectedResumePC {
 		t.Fatalf("RTE resumed at %08x, want %08x", cpu.regs.PC, expectedResumePC)
 	}
@@ -459,8 +465,8 @@ func TestAddressErrorUsesGroup0StackFrame(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read status word: %v", err)
 	}
-	if statusWord != 0x0005 {
-		t.Fatalf("unexpected status word: got %04x want 0005", statusWord)
+	if statusWord != 0x3085 { // with the bits of MOVE.W D0,(A0)
+		t.Fatalf("unexpected status word: got %04x want 3085", statusWord)
 	}
 
 	accessAddr, err := ram.Read(Long, expectedSP+2)
@@ -475,8 +481,10 @@ func TestAddressErrorUsesGroup0StackFrame(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read stacked PC: %v", err)
 	}
-	if stackedPC != startPC+uint32(Word) {
-		t.Fatalf("unexpected stacked PC: got %08x want %08x", stackedPC, startPC+uint32(Word))
+	// The address of the word prefetched last, less 2: the fault comes
+	// before the prefetch of the next instruction.
+	if stackedPC != startPC {
+		t.Fatalf("unexpected stacked PC: got %08x want %08x", stackedPC, startPC)
 	}
 
 	if cpu.regs.PC != handler {

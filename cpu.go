@@ -416,7 +416,10 @@ type (
 	}
 
 	faultInfo struct {
-		address        uint32
+		address uint32
+		// accessAddress is address before the address mask: the MC68000
+		// stacks all 32 bits of its internal address in a group 0 frame.
+		accessAddress  uint32
 		pc             uint32
 		ir             uint16
 		functionCode   uint16
@@ -739,6 +742,7 @@ func (cpu *CPU) writeSpace(size Size, address uint32, value uint32, ctx accessCo
 }
 
 func (cpu *CPU) readCtx(size Size, address uint32, ctx accessContext) (uint32, error) {
+	full := address
 	address &= cpu.addrMask
 	if address&1 != 0 && size != Byte && cpu.model >= M68020 && !ctx.programSpace() {
 		return cpu.readMisaligned(size, address, ctx)
@@ -763,7 +767,7 @@ func (cpu *CPU) readCtx(size Size, address uint32, ctx accessContext) (uint32, e
 	}
 	result, err := cpu.bus.ReadFC(FunctionCode(ctx.functionCode), size, address)
 	if err != nil {
-		cpu.recordFault(faultAddress(address, err), ctx, size, 0)
+		cpu.recordBusFault(full, address, err, ctx, size, 0)
 	} else if cpu.shouldTraceBusAccess(ctx) {
 		cpu.traceBusAccess(size, address, result, ctx)
 	}
@@ -779,6 +783,7 @@ func (cpu *CPU) writeSystemData(size Size, address uint32, value uint32) error {
 }
 
 func (cpu *CPU) writeCtx(size Size, address uint32, value uint32, ctx accessContext) error {
+	full := address
 	address &= cpu.addrMask
 	if address&1 != 0 && size != Byte && cpu.model >= M68020 && !ctx.programSpace() {
 		return cpu.writeMisaligned(size, address, value, ctx)
@@ -802,7 +807,7 @@ func (cpu *CPU) writeCtx(size Size, address uint32, value uint32, ctx accessCont
 		return cpu.writeTranslated(size, address, value, ctx)
 	}
 	if err := cpu.bus.WriteFC(FunctionCode(ctx.functionCode), size, address, value); err != nil {
-		cpu.recordFault(faultAddress(address, err), ctx, size, value)
+		cpu.recordBusFault(full, address, err, ctx, size, value)
 		return err
 	}
 	if cpu.shouldTraceBusAccess(ctx) {
@@ -1288,7 +1293,7 @@ func (cpu *CPU) raiseGroup0Exception(vector uint32) error {
 	if err := cpu.writeSystemData(Word, sp, uint32(cpu.fault.statusWord())); err != nil {
 		return err
 	}
-	if err := cpu.writeSystemData(Long, sp+2, cpu.fault.address); err != nil {
+	if err := cpu.writeSystemData(Long, sp+2, cpu.fault.accessAddress); err != nil {
 		return err
 	}
 	if err := cpu.writeSystemData(Word, sp+6, uint32(cpu.fault.ir)); err != nil {
@@ -1311,7 +1316,7 @@ func (cpu *CPU) raiseGroup0Exception(vector uint32) error {
 		Format:              ExceptionStackFrameGroup0,
 		StackPointer:        sp,
 		StatusWord:          cpu.fault.statusWord(),
-		FaultAddress:        cpu.fault.address,
+		FaultAddress:        cpu.fault.accessAddress,
 		InstructionRegister: cpu.fault.ir,
 		SR:                  originalSR,
 		PC:                  cpu.fault.pc,
@@ -2387,10 +2392,28 @@ func (cpu *CPU) programFunctionCode() uint16 {
 	return functionCodeUserProgram
 }
 
+// recordBusFault records the fault err of the bus access to address, which
+// is full masked with the address mask.
+func (cpu *CPU) recordBusFault(full, address uint32, err error, ctx accessContext, size Size, value uint32) {
+	fa := faultAddress(address, err)
+	cpu.recordFault(fa, ctx, size, value)
+	cpu.fault.accessAddress = full + (fa - address) // a long's second word faults at +2
+}
+
 func (cpu *CPU) recordFault(address uint32, ctx accessContext, size Size, value uint32) {
+	pc := cpu.regs.PC
+	if cpu.prefetch {
+		// The MC68000 stacks the address of the word it prefetched last,
+		// less 2: the PC, less 2, unless the queue holds the word after.
+		pc -= uint32(Word)
+		if cpu.aheadValid {
+			pc += uint32(Word)
+		}
+	}
 	cpu.fault = faultInfo{
 		address:        address & cpu.addrMask,
-		pc:             cpu.regs.PC,
+		accessAddress:  address,
+		pc:             pc,
 		ir:             cpu.regs.IR,
 		functionCode:   ctx.functionCode & 0x7,
 		write:          ctx.write,
@@ -2515,7 +2538,9 @@ func faultAddress(address uint32, err error) uint32 {
 }
 
 func (f faultInfo) statusWord() uint16 {
-	var word uint16
+	// Bits 15-5 are undefined in the manual: the MC68000 leaves bits 15-5
+	// of the instruction register there.
+	word := f.ir &^ 0x1f
 	if !f.write {
 		word |= 1 << 4
 	}

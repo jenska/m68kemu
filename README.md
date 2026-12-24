@@ -118,6 +118,15 @@ real CPU: an instruction that reads, modifies and writes memory, such as
 `ADDQ.W #1,(A0)`, also fetches the word two ahead before its write, while
 `MOVE.W (A1),$xxxxxxxx.L` writes before it fetches even the next opcode.
 
+A bus or address error frame of the MC68000 holds what the real CPU
+stacks: the address of the word it prefetched last, less 2, as the PC;
+all 32 bits of the access address; and bits 15-5 of the instruction
+register in the status word. A jump, branch or return to an odd address
+takes the address error in that instruction, with the target less 4 as
+the PC. CLR, Scc and MOVE from SR read their operand before they write
+it, and the address registers of a faulting instruction are left as the
+real CPU leaves them, as the SingleStepTests 68000 suite records it.
+
 The MC68010 adds the VBR, SFC and DFC registers, the instructions MOVEC,
 MOVES, RTD and MOVE CCR,<ea>, a privileged MOVE SR,<ea>, and exception stack
 frames with a format/vector word. After a bus or address error, RTE runs the
@@ -458,6 +467,20 @@ To run the tests:
 ```sh
 go test ./...
 ```
+
+The [SingleStepTests 68000 suite](https://github.com/SingleStepTests/680x0)
+records the state before and after one instruction of a real MC68000 for
+about a million cases. To check the emulator against it, download its
+`68000/v1` files and run:
+
+```sh
+M68K_SST_DIR=/path/to/68000/v1 go test -run TestSingleStepTests -v
+```
+
+`M68K_SST_FILES=ADD,MOVE.w` limits the run to some files, `M68K_SST_ONLY`
+to the `address` error cases or the `normal` ones, and `M68K_SST_NOCYCLES=1`
+leaves out the cycle counts. Not every case passes yet: the address error
+timing and some instructions, such as the BCD ones, still differ.
 
 To run the benchmarks:
 

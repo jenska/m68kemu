@@ -162,6 +162,9 @@ func moveFromSr(cpu *CPU) error {
 	if err != nil {
 		return err
 	}
+	if err := cpu.readBeforeWrite(dst); err != nil {
+		return err
+	}
 	return dst.write(uint32(cpu.regs.SR))
 }
 
@@ -214,9 +217,8 @@ func rte(cpu *CPU) error {
 		return err
 	}
 	cpu.setSR(uint16(newSR))
-	cpu.regs.PC = pc
 	cpu.flowChanged = true
-	return nil
+	return cpu.jumpTo(pc)
 }
 
 func rtr(cpu *CPU) error {
@@ -230,9 +232,7 @@ func rtr(cpu *CPU) error {
 	}
 	preserved := cpu.regs.SR & 0xff00
 	cpu.setSR(preserved | uint16(ccr&0xff))
-	cpu.regs.PC = pc
-	cpu.flowChanged = true
-	return nil
+	return cpu.jumpTo(pc)
 }
 
 // nop implements the 68000 NOP instruction (opcode 0x4E71).

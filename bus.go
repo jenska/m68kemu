@@ -66,8 +66,7 @@ type PeekDevice interface {
 // Bus multiplexes memory access between attached devices and performs common
 // checks such as alignment and bus error handling.
 type Bus struct {
-	// mask selects the address bits the bus decodes: 24 (the default) or
-	// 32.
+	// mask selects the address bits the bus decodes: 24 (the default) or 32.
 	mask       uint32
 	devices    []Device
 	waitStates uint32

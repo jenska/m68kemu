@@ -85,8 +85,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
   from the start of the acknowledge, 10 cycles after the interrupted
   instruction. Vectored and spurious interrupts keep their 44 cycles
 
+- The MC68000's bus and address error frame holds what the real CPU
+  stacks, as the SingleStepTests 68000 suite records it: the address of
+  the last prefetched word less 2 as the PC, instead of the PC after the
+  words used so far; all 32 bits of the access address; and bits 15-5 of
+  the instruction register in the undefined bits of the status word
+- On the MC68000 a jump, branch or return to an odd address (JMP, JSR,
+  BSR, Bcc, DBcc, RTS, RTR, RTE) takes the address error in that
+  instruction, with the target less 4 as the stacked PC; JSR then pushes
+  no return address. Before, the error came with the next instruction
+- On the MC68000 CLR, Scc and MOVE from SR read their memory operand
+  before they write it, as the real CPU does; a device sees the read
+- MOVE sets the flags before its write, so an address error frame holds
+  them. On the MC68000 the address registers of an instruction that takes
+  an address error are left as the real CPU leaves them: MOVE does not
+  apply (An)+ and decrements -(An) by 2, writing a long's low word
+  first; ADDX and SUBX with -(An) and MOVEM to -(An) also access a
+  long's low word first; CMPM increments, and MOVEM (An)+ leaves An 2
+  further
+- `TestSingleStepTests` checks the emulator against the SingleStepTests
+  68000 suite when `M68K_SST_DIR` names its files
+
 ### Fixed
 
+- ADDX and SUBX -(An),-(An) with the same register read two operands, one
+  below the other. Before, they read the same word twice
 - A device may wrap the `BusError` or `AddressError` it returns, for
   example with `fmt.Errorf("uart: %w", m68kemu.BusError(address))`. The
   CPU now takes the bus or address error exception for it, and halts on

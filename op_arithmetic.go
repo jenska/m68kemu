@@ -532,19 +532,25 @@ func cmpm(cpu *CPU) error {
 	srcReg := cpu.regs.IR & 0x7
 	dstReg := (cpu.regs.IR >> 9) & 0x7
 
+	// The MC68000 increments each register also when its read takes an
+	// address error.
 	srcAddr := cpu.regs.A[srcReg]
-	dstAddr := cpu.regs.A[dstReg]
-
 	srcVal, err := cpu.read(size, srcAddr)
 	if err != nil {
+		if cpu.prefetch && isAddressError(err) {
+			cpu.regs.A[srcReg] += addressRegisterStep(srcReg, size)
+		}
 		return err
 	}
+	cpu.regs.A[srcReg] += addressRegisterStep(srcReg, size)
+	dstAddr := cpu.regs.A[dstReg]
 	dstVal, err := cpu.read(size, dstAddr)
 	if err != nil {
+		if cpu.prefetch && isAddressError(err) {
+			cpu.regs.A[dstReg] += addressRegisterStep(dstReg, size)
+		}
 		return err
 	}
-
-	cpu.regs.A[srcReg] += addressRegisterStep(srcReg, size)
 	cpu.regs.A[dstReg] += addressRegisterStep(dstReg, size)
 
 	_, flags := subWithFlags(srcVal, dstVal, size)
@@ -680,19 +686,24 @@ func extendOperands(cpu *CPU, size Size) (extendOperand, extendOperand, error) {
 		}, nil
 	}
 
+	// The source is decremented and read first, so -(An),-(An) reads two
+	// operands one below the other.
 	srcReg := y(cpu.regs.IR)
 	dstReg := x(cpu.regs.IR)
-	srcAddr := cpu.regs.A[srcReg] - addressRegisterStep(srcReg, size)
-	dstAddr := cpu.regs.A[dstReg] - addressRegisterStep(dstReg, size)
+	srcOrig := cpu.regs.A[srcReg]
+	srcAddr := srcOrig - addressRegisterStep(srcReg, size)
 	cpu.regs.A[srcReg] = srcAddr
-	cpu.regs.A[dstReg] = dstAddr
-
 	srcVal, err := cpu.read(size, srcAddr)
 	if err != nil {
+		cpu.unwindLowWordFirst(err, size, srcReg, srcOrig)
 		return extendOperand{}, extendOperand{}, err
 	}
+	dstOrig := cpu.regs.A[dstReg]
+	dstAddr := dstOrig - addressRegisterStep(dstReg, size)
+	cpu.regs.A[dstReg] = dstAddr
 	dstVal, err := cpu.read(size, dstAddr)
 	if err != nil {
+		cpu.unwindLowWordFirst(err, size, dstReg, dstOrig)
 		return extendOperand{}, extendOperand{}, err
 	}
 
@@ -960,6 +971,9 @@ func clr(cpu *CPU) error {
 
 	dst, err := cpu.resolveSrcEA(size)
 	if err != nil {
+		return err
+	}
+	if err := cpu.readBeforeWrite(dst); err != nil {
 		return err
 	}
 

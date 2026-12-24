@@ -152,10 +152,19 @@ Atari ST. None of them is scheduled yet.
   the word two ahead of the next instruction before their writes, and MOVE
   to an absolute long address, which writes before it fetches the next
   opcode, follow the bus cycles of the SingleStepTests 68000 suite.
-* **The MC68000's address error frame:** its exact contents (the access
-  address, the instruction register and the PC) depend on the prefetch and
-  on how far the faulting instruction got. A few copy protections and CPU
-  test programs check them.
+* **The MC68000's address error frame** (done): the stacked PC, access
+  address, status word and the registers left behind match every address
+  error case of the SingleStepTests 68000 suite (`TestSingleStepTests`).
+* **The MC68000's address error timing:** a bus or address error costs
+  50 cycles, but the real CPU also spends the cycles the instruction used
+  before the fault: its prefetches, earlier accesses and internal time,
+  which differ by instruction and addressing mode. About 70% of the
+  suite's address error cases differ in their cycle count only.
+* **The rest of the SingleStepTests 68000 suite:** about 7% of the other
+  cases differ. Most are flags: the undefined ones of ABCD, SBCD, NBCD,
+  CHK, DIVU and DIVS, and those of ASR, register ADDX.L and MOVEP, which
+  should leave them alone. Then cycle counts (TAS, EXG, ADDQ.L and SUBQ.L
+  to An, BTST), LINK A7, and MOVEM that loads its own base register.
 * **The RESET instruction** (done): it calls `Reset` on every device, the
   same as `Bus.Reset` at a cold start, but `ResetInstruction` on a
   `ResetInstructionDevice`, which the reset pulse affects differently.

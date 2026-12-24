@@ -1,5 +1,7 @@
 package m68kemu
 
+import "errors"
+
 // The MC68000's further prefetch. When an instruction ends, the MC68000's
 // prefetch queue holds the next opcode and the word after it: the last
 // prefetch of an instruction fetches the word two ahead of the next
@@ -131,6 +133,9 @@ func (cpu *CPU) writeOperandReordered(order prefetchOrder, size Size, address, v
 		cpu.prefetchAhead()
 	}
 	if err := cpu.write(size, address, value); err != nil {
+		if order == prefetchAfterLateWrites {
+			cpu.fault.pc -= uint32(Word) // the last address word is not yet fetched
+		}
 		return err
 	}
 	switch order {
@@ -187,4 +192,64 @@ func (cpu *CPU) prefetchQueueWord(address uint32) (w uint16, ok bool) {
 		return 0, false
 	}
 	return uint16(value), true
+}
+
+// readBeforeWrite reads dst, a memory operand that an instruction only
+// writes, before the write, as the MC68000 does for CLR, Scc and MOVE from
+// SR. The value is not used; the read can fault, and a device sees it.
+func (cpu *CPU) readBeforeWrite(dst modifier) error {
+	if !cpu.prefetch || (cpu.regs.IR>>3)&7 < 2 {
+		return nil
+	}
+	_, err := dst.read()
+	return err
+}
+
+// jumpTo sets the PC to target, for an instruction that changes the program
+// flow. The MC68000 prefetches the target in the instruction, so for an odd
+// target it takes the address error there (see jumpFault); the later models
+// take it when they fetch the next instruction.
+func (cpu *CPU) jumpTo(target uint32) error {
+	if cpu.prefetch && target&1 != 0 {
+		return cpu.jumpFault(target)
+	}
+	cpu.regs.PC = target
+	cpu.flowChanged = true
+	return nil
+}
+
+// jumpFault records the address error of the MC68000's prefetch at an odd
+// target. The CPU stacks a read of the program space, with I/N set, at
+// target, and target less 4 as the PC.
+func (cpu *CPU) jumpFault(target uint32) error {
+	cpu.fault = faultInfo{
+		address:        target & cpu.addrMask,
+		accessAddress:  target,
+		pc:             target - 4,
+		ir:             cpu.regs.IR,
+		functionCode:   cpu.programFunctionCode(),
+		notInstruction: true,
+		valid:          true,
+		size:           Word,
+	}
+	return AddressError(target & cpu.addrMask)
+}
+
+// isAddressError reports whether err is, or wraps, an AddressError.
+func isAddressError(err error) bool {
+	_, ok := errors.AsType[AddressError](err)
+	return ok
+}
+
+// unwindLowWordFirst corrects, on the MC68000, the predecrement of register
+// reg from orig for an access of size that took an address error. The CPU
+// decrements by 2 and accesses the low word of a long first, so it faults
+// at orig less 2, with the register there.
+func (cpu *CPU) unwindLowWordFirst(err error, size Size, reg uint16, orig uint32) {
+	if !cpu.prefetch || size != Long || !isAddressError(err) {
+		return
+	}
+	cpu.regs.A[reg] = orig - uint32(Word)
+	cpu.fault.accessAddress = orig - uint32(Word)
+	cpu.fault.address = cpu.fault.accessAddress & cpu.addrMask
 }
