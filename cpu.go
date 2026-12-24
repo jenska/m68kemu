@@ -580,6 +580,13 @@ type (
 		// back to them so RTE can rerun the instruction. It sits at the end,
 		// away from the fields the MC68000 touches on every instruction.
 		restartRegs Registers
+		// oddJump is 1 on the MC68000, which takes the address error of a
+		// jump to an odd address in the jumping instruction (see jumpTo).
+		oddJump uint32
+		// faultBefore is, on the MC68000, the cycles the current
+		// instruction spent before its bus or address error, which the
+		// exception adds to its 50 (see faultTimeBefore).
+		faultBefore uint32
 	}
 )
 
@@ -1537,7 +1544,7 @@ func (cpu *CPU) handleFaultError(err error, currentInstruction bool) error {
 		return err
 	}
 	if currentInstruction {
-		cpu.overrideInstructionCycles(exceptionCyclesBusAddress)
+		cpu.overrideInstructionCycles(exceptionCyclesBusAddress + cpu.faultBefore)
 	} else {
 		cpu.addCycles(exceptionCyclesBusAddress)
 	}
@@ -2038,7 +2045,7 @@ func newCPU(bus *Bus, cfg cpuConfig) (*CPU, error) {
 	}
 	bus.setAddressMask(cfg.model.addressMask())
 	c := CPU{bus: bus, ops: opcodesFor(cfg.model), model: cfg.model, addrMask: cfg.model.addressMask(), srMask: cfg.model.srMask(), interrupts: newInterruptController(), cycleRounding: cfg.cycleRounding, nextEvent: noEvent,
-		prefetch: cfg.model == M68000, loopCapable: cfg.model == M68010}
+		prefetch: cfg.model == M68000, oddJump: b2i(cfg.model == M68000), loopCapable: cfg.model == M68010}
 	c.operands.init(cfg.model)
 	for _, a := range cfg.coprocessors {
 		c.coprocessors[a.id&7] = a.c
@@ -2402,6 +2409,7 @@ func (cpu *CPU) recordBusFault(full, address uint32, err error, ctx accessContex
 
 func (cpu *CPU) recordFault(address uint32, ctx accessContext, size Size, value uint32) {
 	pc := cpu.regs.PC
+	var before uint32
 	if cpu.prefetch {
 		// The MC68000 stacks the address of the word it prefetched last,
 		// less 2: the PC, less 2, unless the queue holds the word after.
@@ -2409,7 +2417,9 @@ func (cpu *CPU) recordFault(address uint32, ctx accessContext, size Size, value 
 		if cpu.aheadValid {
 			pc += uint32(Word)
 		}
+		before = faultTimeBefore(cpu.regs.IR, (pc-cpu.currentOpcodePC)&cpu.addrMask)
 	}
+	cpu.faultBefore = before
 	cpu.fault = faultInfo{
 		address:        address & cpu.addrMask,
 		accessAddress:  address,

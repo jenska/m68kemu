@@ -37,22 +37,26 @@ func branch(cpu *CPU) error {
 	// BRA and BSR are tested first so they skip the call to conditionTrue.
 	taken := cond == 0x0 || cond == 0x1 || conditionTrue(cpu, cond)
 
-	switch {
-	case cond == 0x1: // BSR: 18
-		cpu.addCycles(10)
-	case taken: // BRA/Bcc taken: 10
-		cpu.addCycles(2)
-	case wordDisplacement: // Bcc.W not taken: 12
-		cpu.addCycles(4)
-	}
-
-	if taken {
-		if cond == 0x1 { // BSR pushes return address
-			if err := cpu.push(Long, cpu.regs.PC); err != nil {
-				return err
-			}
+	if !taken {
+		if wordDisplacement { // Bcc.W not taken: 12
+			cpu.addCycles(4)
 		}
-		return cpu.jumpTo(uint32(int32(basePC) + displacement))
+		return nil
+	}
+	if cond == 0x1 { // BSR pushes return address
+		if err := cpu.push(Long, cpu.regs.PC); err != nil {
+			return err
+		}
+	}
+	// The time is charged after the jump: an address error at an odd
+	// target has its own (see jumpTimeBefore).
+	if err := cpu.jumpTo(uint32(int32(basePC) + displacement)); err != nil {
+		return err
+	}
+	if cond == 0x1 { // BSR: 18
+		cpu.addCycles(10)
+	} else { // BRA/Bcc taken: 10
+		cpu.addCycles(2)
 	}
 	return nil
 }

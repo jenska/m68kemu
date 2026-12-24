@@ -175,3 +175,33 @@ func TestADDXSameRegisterReadsTwoOperands(t *testing.T) {
 		t.Errorf("result %d, want 3", v)
 	}
 }
+
+func TestAddressErrorTiming(t *testing.T) {
+	// An address error costs 50 cycles and what the instruction spent
+	// before it: 4 for each word it prefetched, 4 for each word it
+	// accessed, and internal time.
+	for _, c := range []struct {
+		name, source string
+		want         uint64
+	}{
+		{"read at (An)", "\tTST.W (A0)\n", 50},
+		{"read at -(An)", "\tTST.W -(A0)\n", 52},
+		{"read at d(An)", "\tTST.W 2(A0)\n", 54},
+		{"read at d(An,Xn)", "\tTST.W 2(A0,D0.W)\n", 56},
+		{"MOVE.L write after its read", "\tMOVE.L (A1),(A0)\n", 58},
+		{"MOVEM to -(An)", "\tMOVEM.W D0-D1,-(A0)\n", 54},
+		{"JMP to odd d(An)", "\tJMP 2(A0)\n", 52},
+		{"BSR to odd", "\tBSR.S *+3\n", 60},
+		{"RTS to odd", "\tRTS\n", 58},
+	} {
+		_, cpu := addressErrorFrame(t, c.source, func(cpu *CPU) {
+			cpu.regs.A[0], cpu.regs.A[1] = 0x3001, 0x3100
+			cpu.regs.A[7] -= 4
+			cpu.bus.Write(Long, cpu.regs.A[7], 0x3001) // for RTS
+			cpu.cycles = 0
+		})
+		if got := cpu.Cycles(); got != c.want {
+			t.Errorf("%s: %d cycles, want %d", c.name, got, c.want)
+		}
+	}
+}

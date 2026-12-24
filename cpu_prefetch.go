@@ -134,7 +134,9 @@ func (cpu *CPU) writeOperandReordered(order prefetchOrder, size Size, address, v
 	}
 	if err := cpu.write(size, address, value); err != nil {
 		if order == prefetchAfterLateWrites {
-			cpu.fault.pc -= uint32(Word) // the last address word is not yet fetched
+			// The last address word is not yet fetched.
+			cpu.fault.pc -= uint32(Word)
+			cpu.faultBefore -= 4
 		}
 		return err
 	}
@@ -209,12 +211,14 @@ func (cpu *CPU) readBeforeWrite(dst modifier) error {
 // flow. The MC68000 prefetches the target in the instruction, so for an odd
 // target it takes the address error there (see jumpFault); the later models
 // take it when they fetch the next instruction.
+//
+// jumpTo runs for every jump and taken branch and must stay inlined: the
+// fault test is one AND with oddJump, 1 on the MC68000 and 0 otherwise.
 func (cpu *CPU) jumpTo(target uint32) error {
-	if cpu.prefetch && target&1 != 0 {
+	if target&cpu.oddJump != 0 {
 		return cpu.jumpFault(target)
 	}
-	cpu.regs.PC = target
-	cpu.flowChanged = true
+	cpu.regs.PC, cpu.flowChanged = target, true
 	return nil
 }
 
@@ -232,6 +236,7 @@ func (cpu *CPU) jumpFault(target uint32) error {
 		valid:          true,
 		size:           Word,
 	}
+	cpu.faultBefore = jumpTimeBefore(cpu.regs.IR)
 	return AddressError(target & cpu.addrMask)
 }
 
@@ -252,4 +257,59 @@ func (cpu *CPU) unwindLowWordFirst(err error, size Size, reg uint16, orig uint32
 	cpu.regs.A[reg] = orig - uint32(Word)
 	cpu.fault.accessAddress = orig - uint32(Word)
 	cpu.fault.address = cpu.fault.accessAddress & cpu.addrMask
+}
+
+// faultTimeBefore returns the cycles the MC68000 spends in instruction ir
+// before a bus or address error on an operand, as the SingleStepTests 68000
+// suite measures them: 4 for each word it prefetched, fetched words bytes
+// past the instruction's address, and 2 of internal time for an operand at
+// -(An) or with an index. The instructions that access memory before the
+// faulting operand add their own time where they fault.
+func faultTimeBefore(ir uint16, fetched uint32) uint32 {
+	before := 2 * fetched
+	switch mode, reg := (ir>>3)&7, ir&7; {
+	case mode == 4 && ir&0xfb80 == 0x4880: // MOVEM -(An) takes no internal time
+	case mode == 4, mode == 6, mode == 7 && reg == 3:
+		before += 2
+	}
+	return before
+}
+
+// operandWords returns the bus words of a memory operand of size, at the
+// addressing mode in bits 5-0 of ir: 0 for a register or immediate data.
+func operandWords(ir uint16, size Size) uint32 {
+	mode, reg := (ir>>3)&7, ir&7
+	if mode < 2 || mode == 7 && reg == 4 {
+		return 0
+	}
+	if size == Long {
+		return 2
+	}
+	return 1
+}
+
+// jumpTimeBefore returns the cycles the MC68000 spends in the jumping
+// instruction ir before the address error of its odd target: the stack
+// accesses of BSR, RTS, RTR and RTE, and the internal time of the branches
+// and of JMP and JSR with a displacement or an index.
+func jumpTimeBefore(ir uint16) uint32 {
+	switch {
+	case ir == 0x4e75: // RTS
+		return 8
+	case ir == 0x4e73, ir == 0x4e77: // RTE, RTR
+		return 12
+	case ir&0xff00 == 0x6100: // BSR
+		return 2 + 8
+	case ir&0xf000 == 0x6000, ir&0xf0f8 == 0x50c8: // Bcc, DBcc
+		return 2
+	}
+	switch mode, reg := (ir>>3)&7, ir&7; { // JMP, JSR
+	case mode == 6, mode == 7 && reg == 3:
+		return 6
+	case mode == 7 && reg == 1: // the prefetch of the second address word
+		return 4
+	case mode == 5, mode == 7:
+		return 2
+	}
+	return 0
 }

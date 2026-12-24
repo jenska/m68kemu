@@ -125,7 +125,9 @@ register in the status word. A jump, branch or return to an odd address
 takes the address error in that instruction, with the target less 4 as
 the PC. CLR, Scc and MOVE from SR read their operand before they write
 it, and the address registers of a faulting instruction are left as the
-real CPU leaves them, as the SingleStepTests 68000 suite records it.
+real CPU leaves them, as the SingleStepTests 68000 suite records it. The
+exception costs 50 cycles and the time the instruction spent before the
+fault.
 
 The MC68010 adds the VBR, SFC and DFC registers, the instructions MOVEC,
 MOVES, RTD and MOVE CCR,<ea>, a privileged MOVE SR,<ea>, and exception stack
@@ -479,8 +481,8 @@ M68K_SST_DIR=/path/to/68000/v1 go test -run TestSingleStepTests -v
 
 `M68K_SST_FILES=ADD,MOVE.w` limits the run to some files, `M68K_SST_ONLY`
 to the `address` error cases or the `normal` ones, and `M68K_SST_NOCYCLES=1`
-leaves out the cycle counts. Not every case passes yet: the address error
-timing and some instructions, such as the BCD ones, still differ.
+leaves out the cycle counts. Every address error case passes; about 5% of
+the others still differ, most in undefined flags (see the roadmap).
 
 To run the benchmarks:
 

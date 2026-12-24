@@ -73,11 +73,22 @@ func move(cpu *CPU) error {
 	updateNZClearVC(cpu, value, size)
 	if err := dst.write(value); err != nil {
 		if cpu.prefetch {
-			cpu.unwindMoveDestination(size, err)
+			cpu.moveWriteFault(size, err)
 		}
 		return err
 	}
 	return nil
+}
+
+// moveWriteFault completes the fault of the MC68000's MOVE write: the
+// registers the destination changed (see unwindMoveDestination), and the
+// time of the source read and of an index at the destination.
+func (cpu *CPU) moveWriteFault(size Size, err error) {
+	cpu.unwindMoveDestination(size, err)
+	cpu.faultBefore += 4 * operandWords(cpu.regs.IR, size)
+	if (cpu.regs.IR>>6)&7 == 6 {
+		cpu.faultBefore += 2
+	}
 }
 
 // unwindMoveDestination undoes, for an address error of the MC68000's MOVE
@@ -236,7 +247,9 @@ func movemToRegisters(cpu *CPU) error {
 	}
 
 	regs := movemRegisterOrder(uint16(mask), false)
-	cpu.addCycles(movemBaseCycles(mode, reg, true) + movemRegisterCycles(size, len(regs)))
+	// Charged once the registers are moved, so that a fault does not pay
+	// for the transfers it did not make.
+	cost := movemBaseCycles(mode, reg, true) + movemRegisterCycles(size, len(regs))
 
 	sizeBytes := uint32(size)
 
@@ -270,6 +283,7 @@ func movemToRegisters(cpu *CPU) error {
 		}
 	}
 
+	cpu.addCycles(cost)
 	return nil
 }
 
@@ -291,7 +305,7 @@ func movemToMemory(cpu *CPU) error {
 
 	reverse := mode == 4
 	regs := movemRegisterOrder(uint16(mask), reverse)
-	cpu.addCycles(movemBaseCycles(mode, reg, false) + movemRegisterCycles(size, len(regs)))
+	cost := movemBaseCycles(mode, reg, false) + movemRegisterCycles(size, len(regs))
 
 	sizeBytes := uint32(size)
 
@@ -318,6 +332,7 @@ func movemToMemory(cpu *CPU) error {
 		cpu.regs.A[reg] = addr
 	}
 
+	cpu.addCycles(cost)
 	return nil
 }
 

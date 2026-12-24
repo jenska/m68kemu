@@ -105,6 +105,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
   further
 - `TestSingleStepTests` checks the emulator against the SingleStepTests
   68000 suite when `M68K_SST_DIR` names its files
+- A bus or address error of the MC68000 costs 50 cycles and the time the
+  instruction spent before the fault: 4 cycles for each word it
+  prefetched or accessed, and its internal time, such as 2 cycles for
+  -(An) or an index. It matches every address error case of the suite.
+  Before, it cost 50 cycles, or more for MOVEM and the branches
 
 ### Fixed
 

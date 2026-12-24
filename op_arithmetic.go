@@ -549,6 +549,7 @@ func cmpm(cpu *CPU) error {
 		if cpu.prefetch && isAddressError(err) {
 			cpu.regs.A[dstReg] += addressRegisterStep(dstReg, size)
 		}
+		cpu.faultBefore += 4 * operandWords(0x0010, size) // the source read
 		return err
 	}
 	cpu.regs.A[dstReg] += addressRegisterStep(dstReg, size)
@@ -696,6 +697,7 @@ func extendOperands(cpu *CPU, size Size) (extendOperand, extendOperand, error) {
 	srcVal, err := cpu.read(size, srcAddr)
 	if err != nil {
 		cpu.unwindLowWordFirst(err, size, srcReg, srcOrig)
+		cpu.faultBefore += 2 // the predecrement's internal time
 		return extendOperand{}, extendOperand{}, err
 	}
 	dstOrig := cpu.regs.A[dstReg]
@@ -704,6 +706,7 @@ func extendOperands(cpu *CPU, size Size) (extendOperand, extendOperand, error) {
 	dstVal, err := cpu.read(size, dstAddr)
 	if err != nil {
 		cpu.unwindLowWordFirst(err, size, dstReg, dstOrig)
+		cpu.faultBefore += 2 + 4*operandWords(0x0010, size) // and the source read
 		return extendOperand{}, extendOperand{}, err
 	}
 

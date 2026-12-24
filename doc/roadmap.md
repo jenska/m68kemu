@@ -155,11 +155,9 @@ Atari ST. None of them is scheduled yet.
 * **The MC68000's address error frame** (done): the stacked PC, access
   address, status word and the registers left behind match every address
   error case of the SingleStepTests 68000 suite (`TestSingleStepTests`).
-* **The MC68000's address error timing:** a bus or address error costs
-  50 cycles, but the real CPU also spends the cycles the instruction used
-  before the fault: its prefetches, earlier accesses and internal time,
-  which differ by instruction and addressing mode. About 70% of the
-  suite's address error cases differ in their cycle count only.
+* **The MC68000's address error timing** (done): a bus or address error
+  costs 50 cycles and what the instruction spent before the fault, as in
+  every address error case of the suite.
 * **The rest of the SingleStepTests 68000 suite:** about 5% of the other
   cases differ. Most are the undefined flags of ABCD, SBCD, NBCD, CHK,
   DIVU and DIVS, then cycle counts (TAS, EXG, ADDQ.L and SUBQ.L to An,
