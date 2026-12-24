@@ -2792,12 +2792,12 @@
 4abd-4abf - 0
 4ac0-4ac7 tasInstruction 4
 4ac8-4acf - 0
-4ad0-4adf tasInstruction 18
-4ae0-4ae7 tasInstruction 20
-4ae8-4aef tasInstruction 22
-4af0-4af7 tasInstruction 24
-4af8-4af8 tasInstruction 22
-4af9-4af9 tasInstruction 26
+4ad0-4adf tasInstruction 14
+4ae0-4ae7 tasInstruction 16
+4ae8-4aef tasInstruction 18
+4af0-4af7 tasInstruction 20
+4af8-4af8 tasInstruction 18
+4af9-4af9 tasInstruction 22
 4afa-4afb - 0
 4afc-4afc illegalInstruction 4
 4afd-4aff - 0
@@ -5624,7 +5624,7 @@ c170-c177 andOr 18
 c178-c178 andOr 16
 c179-c179 andOr 20
 c17a-c187 - 0
-c188-c18f exgInstruction 8
+c188-c18f exgInstruction 6
 c190-c19f andOr 20
 c1a0-c1a7 andOr 22
 c1a8-c1af andOr 24
@@ -5709,7 +5709,7 @@ c370-c377 andOr 18
 c378-c378 andOr 16
 c379-c379 andOr 20
 c37a-c387 - 0
-c388-c38f exgInstruction 8
+c388-c38f exgInstruction 6
 c390-c39f andOr 20
 c3a0-c3a7 andOr 22
 c3a8-c3af andOr 24
@@ -5794,7 +5794,7 @@ c570-c577 andOr 18
 c578-c578 andOr 16
 c579-c579 andOr 20
 c57a-c587 - 0
-c588-c58f exgInstruction 8
+c588-c58f exgInstruction 6
 c590-c59f andOr 20
 c5a0-c5a7 andOr 22
 c5a8-c5af andOr 24
@@ -5879,7 +5879,7 @@ c770-c777 andOr 18
 c778-c778 andOr 16
 c779-c779 andOr 20
 c77a-c787 - 0
-c788-c78f exgInstruction 8
+c788-c78f exgInstruction 6
 c790-c79f andOr 20
 c7a0-c7a7 andOr 22
 c7a8-c7af andOr 24
@@ -5964,7 +5964,7 @@ c970-c977 andOr 18
 c978-c978 andOr 16
 c979-c979 andOr 20
 c97a-c987 - 0
-c988-c98f exgInstruction 8
+c988-c98f exgInstruction 6
 c990-c99f andOr 20
 c9a0-c9a7 andOr 22
 c9a8-c9af andOr 24
@@ -6049,7 +6049,7 @@ cb70-cb77 andOr 18
 cb78-cb78 andOr 16
 cb79-cb79 andOr 20
 cb7a-cb87 - 0
-cb88-cb8f exgInstruction 8
+cb88-cb8f exgInstruction 6
 cb90-cb9f andOr 20
 cba0-cba7 andOr 22
 cba8-cbaf andOr 24
@@ -6134,7 +6134,7 @@ cd70-cd77 andOr 18
 cd78-cd78 andOr 16
 cd79-cd79 andOr 20
 cd7a-cd87 - 0
-cd88-cd8f exgInstruction 8
+cd88-cd8f exgInstruction 6
 cd90-cd9f andOr 20
 cda0-cda7 andOr 22
 cda8-cdaf andOr 24
@@ -6219,7 +6219,7 @@ cf70-cf77 andOr 18
 cf78-cf78 andOr 16
 cf79-cf79 andOr 20
 cf7a-cf87 - 0
-cf88-cf8f exgInstruction 8
+cf88-cf8f exgInstruction 6
 cf90-cf9f andOr 20
 cfa0-cfa7 andOr 22
 cfa8-cfaf andOr 24

@@ -113,6 +113,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
 
 ### Fixed
 
+- TAS on memory takes 10 cycles plus the EA time, 4 fewer than before:
+  table 8-12 counts the operand read twice. EXG Dn,An takes 6 cycles, as
+  the other EXG forms do, not 8
 - ABCD, SBCD and NBCD set N from the result's top bit and V when the
   decimal correction changes that bit, and correct digits above 9 as the
   MC68000 does. NBCD leaves Z unchanged for a zero result, as ABCD and

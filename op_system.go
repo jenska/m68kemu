@@ -12,7 +12,7 @@ func registerSystem(b *tableBuilder) {
 
 	b.add(exgInstruction, 0xc140, 0xf1f8, 0, constantCycles(6))
 	b.add(exgInstruction, 0xc148, 0xf1f8, 0, constantCycles(6))
-	b.add(exgInstruction, 0xc188, 0xf1f8, 0, constantCycles(8))
+	b.add(exgInstruction, 0xc188, 0xf1f8, 0, constantCycles(6))
 
 	b.add(illegalInstruction, 0x4afc, 0xffff, 0, constantCycles(4))
 	b.add(nop, 0x4e71, 0xffff, 0, constantCycles(4))
@@ -98,15 +98,18 @@ func tstCycleCalculator() cycleCalculator {
 	}
 }
 
-// tasCycleCalculator times TAS (table 8-12): the memory form runs an
-// indivisible read-modify-write bus cycle.
+// tasCycleCalculator times TAS. The memory form runs an indivisible
+// read-modify-write bus cycle of 10 cycles, 4 to read, 2 to test and 4 to
+// write, besides the prefetch; the EA time counts the read. Table 8-12
+// gives 14 plus the EA time, which counts the read twice: the MC68000 takes
+// 14 cycles for TAS (An), as the SingleStepTests suite records.
 func tasCycleCalculator() cycleCalculator {
 	return func(opcode uint16) uint32 {
 		mode, reg := eaFields(opcode)
 		if mode == 0 {
 			return 4
 		}
-		return 14 + eaAccessCycles(mode, reg, Byte)
+		return 10 + eaAccessCycles(mode, reg, Byte)
 	}
 }
 

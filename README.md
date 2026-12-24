@@ -481,8 +481,8 @@ M68K_SST_DIR=/path/to/68000/v1 go test -run TestSingleStepTests -v
 
 `M68K_SST_FILES=ADD,MOVE.w` limits the run to some files, `M68K_SST_ONLY`
 to the `address` error cases or the `normal` ones, and `M68K_SST_NOCYCLES=1`
-leaves out the cycle counts. Every address error case passes; about 2% of
-the others still differ, most in cycle counts (see the roadmap).
+leaves out the cycle counts. Every address error case passes; less than 1%
+of the others still differ (see the roadmap).
 
 To run the benchmarks:
 
