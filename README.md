@@ -481,8 +481,9 @@ M68K_SST_DIR=/path/to/68000/v1 go test -run TestSingleStepTests -v
 
 `M68K_SST_FILES=ADD,MOVE.w` limits the run to some files, `M68K_SST_ONLY`
 to the `address` error cases or the `normal` ones, and `M68K_SST_NOCYCLES=1`
-leaves out the cycle counts. Every address error case passes; less than 1%
-of the others still differ (see the roadmap).
+leaves out the cycle counts. Every address error case passes, and all the others but about 0.5%,
+where the emulator keeps to the manual and other sources (see the
+roadmap). The suite is the output of an emulator, not of a real CPU.
 
 To run the benchmarks:
 

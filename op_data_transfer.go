@@ -277,10 +277,9 @@ func movemToRegisters(cpu *CPU) error {
 	}
 
 	if mode == 3 {
-		// If the base register was loaded from memory, it must not be overwritten by the incremented address.
-		if (mask>>uint(8+reg))&1 == 0 {
-			cpu.regs.A[reg] = addr
-		}
+		// The incremented address replaces a value loaded into the base
+		// register, as the manual says.
+		cpu.regs.A[reg] = addr
 	}
 
 	cpu.addCycles(cost)

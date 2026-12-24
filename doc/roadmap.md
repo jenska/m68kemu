@@ -161,14 +161,19 @@ Atari ST. None of them is scheduled yet.
 * **The undefined flags of ABCD, SBCD, NBCD, CHK, DIVU and DIVS** (done):
   they are set as in every case of the suite, with CHK's and DIVS's
   overflow timing.
-* **The rest of the SingleStepTests 68000 suite:** less than 1% of the
-  other cases differ: cycle counts (ADDQ.L and SUBQ.L to An, BTST), LINK
-  A7, MOVEM that loads its own base register, and ASR. The suite expects
-  ASR by more than the operand size to clear C and X for a negative
-  operand; the emulator sets them from the sign bit, as Musashi and the
-  current Clock Signal, whose author made the suite, do.
-  Its one division by zero stacks the PC of the DIVU itself; the
-  emulator stacks that of the next instruction, as the manual says.
+* **The rest of the SingleStepTests 68000 suite:** the suite is the
+  output of an emulator, Clock Signal, not of a real CPU. About 0.5% of
+  its cases still differ, where the emulator keeps to other sources or
+  the suite looks wrong:
+  * ASR by more than the operand size of a negative operand: the suite
+    clears C and X, the emulator sets them from the sign bit, as Musashi
+    and the current Clock Signal do.
+  * ADDQ.L and SUBQ.L to An: the suite takes 6 cycles, the manual and the
+    published timing tables 8. Clock Signal times them as ADDA.L from
+    memory, apparently by oversight, as it gives ADDA.L from a register 8.
+  * Its one division by zero stacks the PC of the DIVU itself; the
+    emulator stacks that of the next instruction, as the manual says.
+  * Two of its ASL.B cases change all of D2, not only its low byte.
 * **The RESET instruction** (done): it calls `Reset` on every device, the
   same as `Bus.Reset` at a cold start, but `ResetInstruction` on a
   `ResetInstructionDevice`, which the reset pulse affects differently.

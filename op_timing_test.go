@@ -160,6 +160,7 @@ var timingReference = []timingCase{
 	{asm: "BTST D0,D1", want: 6, setup: withD(0, 3)},
 	{asm: "BTST #3,D1", want: 10},
 	{asm: "BTST D0,(A0)", want: 8, setup: withD(0, 3)},
+	{asm: "BTST D0,#$55", want: 10, setup: withD(0, 3)},
 	{asm: "BTST #5,(A0)", want: 12},
 	{asm: "BTST #5,$3200.L", want: 20},
 	{asm: "BCHG #3,D1", want: 10},

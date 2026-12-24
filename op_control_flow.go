@@ -235,7 +235,12 @@ func linkInstruction(cpu *CPU) error {
 		return err
 	}
 
-	if err := cpu.push(Long, cpu.regs.A[reg]); err != nil {
+	// LINK A7 pushes A7 as decremented for the push.
+	value := cpu.regs.A[reg]
+	if reg == 7 {
+		value -= 4
+	}
+	if err := cpu.push(Long, value); err != nil {
 		return err
 	}
 

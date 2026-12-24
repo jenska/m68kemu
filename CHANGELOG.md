@@ -113,6 +113,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/SemVer
 
 ### Fixed
 
+- LINK A7 pushes A7 as decremented for the push, as the manual's
+  sequence gives it. Before, it pushed the value from before
+- MOVEM (An)+ that loads An from memory leaves the incremented address in
+  An, as the manual says. Before, An kept the value loaded into it
+- BTST Dn,#<data> takes 10 cycles, as BTST Dn,Dn and the immediate word.
+  Before, it took 8
 - TAS on memory takes 10 cycles plus the EA time, 4 fewer than before:
   table 8-12 counts the operand read twice. EXG Dn,An takes 6 cycles, as
   the other EXG forms do, not 8

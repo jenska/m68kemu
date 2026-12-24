@@ -38,6 +38,12 @@ func TestDataTransfer(t *testing.T) {
 		{name: "MOVEM.W sign-extends", src: "MOVEM.W (A2)+,D0/A1", a: regs{2: 0x3000},
 			mem:   []mem{{0x3000, Word, 0x8001}, {0x3002, Word, 0xfffe}},
 			wantD: regs{0: 0xffff8001}, wantA: regs{1: 0xfffffffe, 2: 0x3004}},
+		// The incremented address replaces what MOVEM loads into its base.
+		{name: "MOVEM.L (An)+ loading An", src: "MOVEM.L (A1)+,D0/A1", a: regs{1: 0x3000},
+			mem:   []mem{{0x3000, Long, 0x11111111}, {0x3004, Long, 0x22222222}},
+			wantD: regs{0: 0x11111111}, wantA: regs{1: 0x3008}},
+		{name: "MOVEM.W (A7)+ loading A7", src: "MOVEM.W (A7)+,A7", a: regs{7: 0x3000},
+			mem: []mem{{0x3000, Word, 0x8000}}, wantA: regs{7: 0x3002}},
 		// MOVEM.W (d16,PC),D0: the base is the displacement word at $2004.
 		{name: "MOVEM (d16,PC)", src: "DC.W $4cba,$0001,$0010", steps: 1,
 			mem: []mem{{0x2014, Word, 0x1234}, {0x2016, Word, 0x5678}}, wantD: regs{0: 0x1234}},

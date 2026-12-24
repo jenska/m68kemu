@@ -149,6 +149,9 @@ func TestControlFlow(t *testing.T) {
 		{name: "MOVE USP", src: "MOVE.L #$4000,A0\nMOVE.L #0,A1\nMOVE A0,USP\nMOVE USP,A1", wantA: regs{1: 0x4000}},
 		{name: "LINK and UNLK", src: "LINK A6,#-4\nUNLK A6", a: regs{6: 0x11112222, 7: 0x3000},
 			wantA: regs{6: 0x11112222, 7: 0x3000}, wantMem: []mem{{0x2ffc, Long, 0x11112222}}},
+		// LINK A7 pushes A7 after decrementing it for the push.
+		{name: "LINK A7", src: "LINK A7,#-8", a: regs{7: 0x3000},
+			wantA: regs{7: 0x2ff4}, wantMem: []mem{{0x2ffc, Long, 0x2ffc}}},
 		{name: "CHK in bounds", src: "CHK D1,D0", d: regs{0: 5, 1: 10}, ccr: "-nzvc"},
 		{name: "CHK negative", src: "CHK D1,D0", d: regs{0: 0xffffffff, 1: 10},
 			mem: []mem{{6 << 2, Long, 0x4000}}, wantPC: 0x4000, wantSR: 0x2708},

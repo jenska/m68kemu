@@ -101,8 +101,9 @@ func tstCycleCalculator() cycleCalculator {
 // tasCycleCalculator times TAS. The memory form runs an indivisible
 // read-modify-write bus cycle of 10 cycles, 4 to read, 2 to test and 4 to
 // write, besides the prefetch; the EA time counts the read. Table 8-12
-// gives 14 plus the EA time, which counts the read twice: the MC68000 takes
-// 14 cycles for TAS (An), as the SingleStepTests suite records.
+// gives 14 plus the EA time, which counts the read twice and does not fit
+// its own count of 2 reads and 1 write. Clock Signal and the
+// SingleStepTests suite take 14 cycles for TAS (An).
 func tasCycleCalculator() cycleCalculator {
 	return func(opcode uint16) uint32 {
 		mode, reg := eaFields(opcode)

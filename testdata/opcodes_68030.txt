@@ -43,7 +43,7 @@
 0139-0139 bitDynamic 16
 013a-013a bitDynamic 12
 013b-013b bitDynamic 14
-013c-013c bitDynamic 8
+013c-013c bitDynamic 10
 013d-013f - 0
 0140-0147 bitDynamic 6
 0148-014f movep 24
@@ -117,7 +117,7 @@
 0339-0339 bitDynamic 16
 033a-033a bitDynamic 12
 033b-033b bitDynamic 14
-033c-033c bitDynamic 8
+033c-033c bitDynamic 10
 033d-033f - 0
 0340-0347 bitDynamic 6
 0348-034f movep 24
@@ -187,7 +187,7 @@
 0539-0539 bitDynamic 16
 053a-053a bitDynamic 12
 053b-053b bitDynamic 14
-053c-053c bitDynamic 8
+053c-053c bitDynamic 10
 053d-053f - 0
 0540-0547 bitDynamic 6
 0548-054f movep 24
@@ -253,7 +253,7 @@
 0739-0739 bitDynamic 16
 073a-073a bitDynamic 12
 073b-073b bitDynamic 14
-073c-073c bitDynamic 8
+073c-073c bitDynamic 10
 073d-073f - 0
 0740-0747 bitDynamic 6
 0748-074f movep 24
@@ -330,7 +330,7 @@
 0939-0939 bitDynamic 16
 093a-093a bitDynamic 12
 093b-093b bitDynamic 14
-093c-093c bitDynamic 8
+093c-093c bitDynamic 10
 093d-093f - 0
 0940-0947 bitDynamic 6
 0948-094f movep 24
@@ -402,7 +402,7 @@
 0b39-0b39 bitDynamic 16
 0b3a-0b3a bitDynamic 12
 0b3b-0b3b bitDynamic 14
-0b3c-0b3c bitDynamic 8
+0b3c-0b3c bitDynamic 10
 0b3d-0b3f - 0
 0b40-0b47 bitDynamic 6
 0b48-0b4f movep 24
@@ -478,7 +478,7 @@
 0d39-0d39 bitDynamic 16
 0d3a-0d3a bitDynamic 12
 0d3b-0d3b bitDynamic 14
-0d3c-0d3c bitDynamic 8
+0d3c-0d3c bitDynamic 10
 0d3d-0d3f - 0
 0d40-0d47 bitDynamic 6
 0d48-0d4f movep 24
@@ -542,7 +542,7 @@
 0f39-0f39 bitDynamic 16
 0f3a-0f3a bitDynamic 12
 0f3b-0f3b bitDynamic 14
-0f3c-0f3c bitDynamic 8
+0f3c-0f3c bitDynamic 10
 0f3d-0f3f - 0
 0f40-0f47 bitDynamic 6
 0f48-0f4f movep 24

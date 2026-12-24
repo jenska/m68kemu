@@ -194,6 +194,8 @@ func bitCycleCalculator(immediate bool, op uint16) cycleCalculator {
 			cycles = 8
 		case mode == 0: // BTST, BCHG, BSET Dn
 			cycles = 6
+		case mode == 7 && reg == 4: // BTST Dn,#<data>: as BTST Dn,Dn and the immediate word
+			cycles = 6 + eaAccessCycles(mode, reg, Byte)
 		case op == 0: // BTST <ea>
 			cycles = 4 + eaAccessCycles(mode, reg, Byte)
 		default: // BCHG, BCLR, BSET write the byte back
